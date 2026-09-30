@@ -1,0 +1,59 @@
+
+# Attack map
+
+**Summary**: Cross-reference table from threat class → which sloth view (or wiki concept page) is the right entry point.
+
+**Sources**: `docs/views/README.md`, `docs/views/alerts.md`, all per-view docs.
+
+**Last updated**: 2026-05-25.
+
+---
+
+## Network-layer attacks
+
+| Threat | Start here |
+|--------|------------|
+| DGA / DNS tunnelling | [dns.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/dns.md), [[alerts]] (`NXDOMAIN_BURST`) |
+| TLS downgrade / weak crypto | [tls.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/tls.md), [[ja3-fingerprinting]] |
+| Implant / C2 fingerprint | [[ja3-fingerprinting]], [[beacon-detection]] |
+| ARP spoofing / MITM | [arp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/arp.md) |
+| Rogue DHCP | [dhcp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/dhcp.md) |
+| Port scan | [[alerts]] (`PORT_SCAN`) |
+| Credential stuffing on HTTP | [http.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/http.md) |
+| Threat-intel domain / IP hit | [[threat-intel]], [[alerts]] |
+| Responder / LLMNR poisoning | [nbns.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/nbns.md) |
+| UPnP-IGD abuse / CallStranger | [ssdp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/ssdp.md) |
+| NTP amplification | [ntp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/ntp.md) |
+| ICMP tunnel / RA flood | [icmp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/icmp.md) |
+
+## WiFi / 802.11 attacks
+
+| Threat | Start here |
+|--------|------------|
+| Evil-twin / rogue AP | [beacons.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/beacons.md), [deauth.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/deauth.md), [[wifi-sigint]] |
+| WPA capture / PMKID harvest | [eapol.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/eapol.md), [[wifi-sigint]] |
+| Deauth-driven handshake harvest | [deauth.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/deauth.md) + [eapol.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/eapol.md) |
+| Hidden-SSID disclosure | [beacons.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/beacons.md) (revealed `*` rows) |
+| Probe-request PNL leakage | [probe.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/probe.md), [pnl.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/pnl.md) |
+| MAC-randomisation deanonymisation | [[mac-randomisation]], [seqnum.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/seqnum.md), [pnl.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/pnl.md) |
+| KARMA / mana — auto-respond to every probe | [pnl.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/pnl.md), [assoc.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/assoc.md) |
+| Beacon flood (mdk3/4) | [beacons.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/beacons.md) |
+
+## Triage tips
+
+- **Bold IP across multiple [[dashboard]] panels** → start with
+  [connections.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/connections.md) and pivot to
+  [packets.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/packets.md).
+- **Sustained CRIT alert** → the alert footer shows RIR + hosting-org
+  enrichment; the alert key already names the IP / domain.
+- **WiFi anomaly** → run the four [[wifi-sigint]] views side-by-side;
+  they're designed to compose.
+
+## Related pages
+
+- [[alerts]] — the 61 alert rules and what each one keys on.
+- [[threat-intel]] — the IOC list and its match semantics.
+- [[ja3-fingerprinting]] — TLS-client identification primitive.
+- [[beacon-detection]] — C2 periodicity detector.
+- [[mac-randomisation]] — the seqnum deanonymisation primitive.
+- [[wifi-sigint]] — the four 802.11 SIGINT views.

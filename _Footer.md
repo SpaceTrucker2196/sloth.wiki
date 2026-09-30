@@ -1,0 +1,1 @@
+Mirrored from [`docs/wiki/`](https://github.com/SpaceTrucker2196/sloth/tree/main/docs/wiki) on `main` by `.github/scripts/wiki_sync.sh`. Edit there, not here — hand edits to this wiki are overwritten on the next push.
