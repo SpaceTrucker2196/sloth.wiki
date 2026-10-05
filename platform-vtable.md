@@ -24,8 +24,8 @@
 - rtnetlink — interface enumeration, MAC, MTU, link state.
 - nl80211 — WiFi station info, RSSI, channel.
 - `/proc/net/{tcp,tcp6,udp,udp6}` — socket table.
-- `/proc/<pid>/fd/*` — inode → PID mapping (so [[connections]] can show
-  process names).
+- `/proc/<pid>/fd/*` — inode → PID mapping (so the
+  [`connections`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/connections.md) view can show process names).
 - `INET_DIAG` netlink — per-socket RTT and retransmits.
 - sysfs — interface counters used by the bandwidth smoother.
 

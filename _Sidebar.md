@@ -55,6 +55,7 @@
 - [[version-checkin]]
 - [[manifest-format]]
 - [[pcap-export]]
+- [[posture-report]]
 - [[jsonl-schema]]
 - [[data-socket-exposure]]
 - [[sqlite-schema]]
