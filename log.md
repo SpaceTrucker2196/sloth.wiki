@@ -12,7 +12,7 @@ Append-only record of wiki operations. Newest entries at the bottom.
 
 - [sloth.md](sloth) — top-level project overview.
 - [architecture.md](architecture) — code-tree layout and seams.
-- [views-catalog.md](views-catalog) — keybinding map for all 24 views.
+- [views-catalog.md](views-catalog) — keybinding map for all 35 views.
 - [dashboard.md](dashboard) — seven-band composite layout.
 - [alerts.md](alerts) — alert engine + the six rules.
 - [ja3-fingerprinting.md](ja3-fingerprinting) — TLS ClientHello fingerprinting primitive.
