@@ -5,7 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-10-14.
+**Last updated**: 2026-10-15.
 
 ---
 
@@ -18,6 +18,76 @@
   [[pcap-export]].
 - `c` clears all alerts and resets dedup state; future hits re-arm.
   Every open incident is resolved with `reason: "cleared"` first.
+- **Key lookup is hash-first (#112).** Each slot's key has a 64-bit
+  FNV-1a beside it, so a non-matching slot costs one integer compare;
+  `strcmp` still decides, so a hash collision cannot merge two
+  findings. A key is looked up exactly as it is stored (truncated to
+  `ALERT_KEY_LEN - 1`), so an over-long key dedupes instead of opening
+  a new incident every tick.
+- **Incident side state (#112).** A new incident memsets its slot,
+  which is right for the incident's own counters and id and wrong for
+  what belongs to the key. A bounded LRU side table (512 keys, 4x
+  `MAX_ALERTS`) keeps, per key: the last real pcap export time and path
+  (the cooldown, formerly `pcap_cool[]`), `pcap_write_failures`,
+  `reopen_count`, and the last incident's `first_seen`. `first_seen` is
+  restored **only** when the previous incident was closed by eviction —
+  the engine ran out of room, the finding did not end — so the `--db`
+  row keyed on `(key, first_seen)` stays one row across evict→refire
+  churn. After an `expired` resolve the re-fire is a new episode with
+  its own `first_seen`. The side table bounds memory, not cardinality:
+  per-type fair eviction (below) still decides which findings hold
+  slots. Dropping a row that held an export is tallied as
+  `evict_pcap_cooldown` on the `sensor_health` record, as before.
+
+## Dedup key shapes (#112)
+
+A dedup key decides what is one finding. Rules that put a
+remote-chosen string into their key — an SSID, a hostname, a queried
+name, a username — used to bound it with a `printf` precision
+(`ssidconf:%.30s:%s`), and a precision **merges**: two SSIDs sharing a
+30-byte prefix became one incident and whichever fired last wrote the
+detail. Those rules now build keys with the typed builder in
+`src/alert_key.h`:
+
+| Component | Renders as |
+|-----------|-----------|
+| MAC | `aa:bb:cc:dd:ee:ff` |
+| IP | `192.0.2.7`, or `[2001:db8::1]` (bracketed so its colons are not separators). Anything not address-shaped is keyed as a remote string kept to 24 bytes |
+| number | decimal |
+| token | one of sloth's own literals (`FTP`, `HTTP-Basic`) |
+| hex | lowercase hex of raw bytes (a WPS UUID-E, all 16 bytes) |
+| remote string | up to *keep* bytes with `:` `,` `[` `]` and non-printables mapped to `_`, then `:` and the 16-hex FNV-1a of the **full** string |
+| set | `<count>:<16-hex FNV-1a>` of the sorted members, so the order they were seen in does not matter |
+
+Components are joined with `:`. The readable prefix is for a human
+grepping the stream; identity is the hash. A key that would not fit
+`ALERT_KEY_LEN` is a programming error — every migrated rule's worst
+case is pinned by a test — and yields `""`, which the engine refuses,
+so the failure mode is a missed alert, never a merged one.
+
+**Scope.** The builder bounds key **length** and removes truncation
+merges. It does not bound **cardinality**: a remote side choosing a
+thousand SSIDs still makes a thousand keys, and that stays with
+per-type fair eviction (below), measured by `evict_alert`.
+
+**Contract change.** Key strings changed for the rules below. A
+consumer matching `key` text (the `alert` record and every `alert.*`
+event) sees the new shape from #112 on; `incident_id` remains the join
+key between records and is unaffected. The `--db` `alerts` table is
+unchanged — keys are stored as text, so a database spanning the upgrade
+holds both shapes for one finding.
+
+| Rule | Before | After |
+|------|--------|-------|
+| `DGA_DOMAIN` | `dga:<qname>` | `dga:<qname, 40 kept>:<hash>` |
+| `CLEARTEXT_CRED` | `cred:<src>-><dst>:<port>:<proto>:<user>` | `cred:<src>:<dst>:<port>:<proto>:<user, 32 kept>:<hash>` (IPv6 bracketed) |
+| `CAPTIVE_PORTAL` | `portal:<host, 30 cut>:<kind>` | `portal:<host, 40 kept>:<hash>:<kind>` |
+| `SAE_PSK_SPLIT` | `saesplit:<ssid>` | `saesplit:<ssid, 32 kept>:<hash>` |
+| `SSID_CONFUSION` | `ssidconf:<ssid, 30 cut>:<weak bssid>` | `ssidconf:<ssid, 32 kept>:<hash>:<weak bssid>` |
+| `EVIL_TWIN` (attack chain) | `twin-chain:<ssid>` | `twin-chain:<ssid, 32 kept>:<hash>` |
+| `ROGUE_DHCP` | `rogue_dhcp:<ip>,<ip>,...` (cut at 191 bytes) | `rogue_dhcp:<server count>:<hash of the sorted set>` |
+| `WPS_PIN_BRUTE` (rotating MAC) | `wpsbrute-uuid:<bssid>:<first 8 UUID-E bytes>` | `wpsbrute-uuid:<bssid>:<all 16 UUID-E bytes, hex>` |
+| `BEACONING` | `beacon:<ip, 39 cut>:<port>` | `beacon:<ip>:<port>` (IPv6 bracketed, never cut) |
 
 ## Incident lifecycle (#98)
 

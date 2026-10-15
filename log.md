@@ -3119,3 +3119,284 @@ header fields from `(dot11, len)` through the `dot11_data` wrappers;
 their migration to taking the view directly is the next slice. The
 `src/action_snoop.c` copy is owned by a parallel slice this round and
 was not touched here.
+
+## 2026-10-15 — Derived source lists, `libsloth_core.a`, per-config object directories (#115)
+
+**Why.** The Makefile kept seven source lists by hand — `SRCS`,
+`TEST_SRCS`, `CAPTURE_PATH_SRCS`, `FUZZ_EAPOL_SRCS` and three inline
+lists in the `fuzz` recipe — and the inline ones rotted first: on
+2026-10-14 two fuzz targets failed to link in CI because a module they
+named gained a dependency they did not. The six build configs also
+shared one object directory, which is why `make clean` between configs
+was a rule rather than a habit.
+
+**What landed** ([[architecture]] "Build layout").
+- `APP_SRCS` (`main.c`, `tui.c`, the real platform vtable) and
+  `CORE_SRCS` (everything else the current `WITH_*` config compiles,
+  filtered from `CORE_SRCS_ALL` by feature group). `sloth` links the app
+  objects plus `build/<cfg>/libsloth_core.a`.
+- `sloth_test` takes `$(wildcard tests/*.c)` minus the capture-path
+  pair; its core is `CORE_SRCS_ALL` minus `probe.c` plus
+  `src/reset_all.c` and the research tools' library halves, derived from
+  `RESEARCH_SRCS`/`MCP_SRCS`. `sloth_test_pcap` is the same with
+  `-DWITH_PCAP` and probe.c back in.
+- `make fuzz`: one rule, `build/fuzz/bin/fuzz_%` from
+  `tests/fuzz/fuzz_%.c` and a clang-built core archive (plus the null
+  renderer and fake platform). The archive keeps targets narrow —
+  `fuzz_radiotap_parse` still links no snooper or alert code. Binaries
+  moved from `/tmp/sloth_fuzz_*` to `build/fuzz/bin/`.
+- Object directories `build/n?p?w?s?/`, `build/test/`,
+  `build/test-pcap/`, `build/fuzz/`, each with a flags stamp so a changed
+  `EXTRA_CFLAGS` recompiles, and a member stamp so a dropped source
+  leaves the archive. `sloth` relinks on a config switch. `-MMD`
+  replaces the `TEST_HDRS` wildcard. `build/` is ignored.
+- `make cppcheck` is unchanged: it still scans `src research`, the exact
+  command CI runs. A new test holds the two argument lists equal until
+  #119 makes CI call the target.
+
+**Tests** (`tests/test_build_recipe.c`): no `$(CC)`/`$(FUZZ_CC)`
+command names a literal `.c`; no variable spells out a `tests/` source
+other than as a `filter-out` exclusion, and `TEST_SRCS` is the
+wildcard; `CFG_TAG` names all four feature flags and the bare
+`%.o: %.c` rule is gone; the cppcheck target's arguments equal ci.yml's.
+`BR_MAX_LINES` raised to 4096.
+
+**Mutations.** (a) `src/radiotap.c` added to the fuzz link recipe →
+`test_no_compile_or_link_command_names_a_source` red; (b) a
+`TEST_EXTRA = tests/null_tui.c` line → `test_no_variable_spells_out_a_test_file`
+red; (c) `$(WITH_PCAP)` dropped from `CFG_TAG` →
+`test_object_dir_is_per_config` red; (d) cppcheck scan args replaced by
+`$(CORE_SRCS) $(APP_SRCS) research` → `test_cppcheck_target_matches_ci`
+red; (e) `src/dot11_frame.c` deleted from `CORE_COMMON_SRCS` → `sloth`,
+`sloth_test`, `sloth_test_pcap` and three of four fuzz targets fail to
+link (`fuzz_radiotap_parse` does not reach it and still links — the
+narrow property). Each restored by an inverse edit, green again.
+
+**Not done here.** `agents/AGENTS.md` still says "Update the Makefile
+SRCS and TEST_SRCS" and keeps the `make clean` between configs rule;
+ci.yml keeps its own cppcheck command. Both are `agents/`/`.github/`
+edits, batched into #119.
+
+## 2026-10-15 — Bare `--data-socket` defaults to `unix:/run/sloth/sloth.sock` (#136)
+
+Owner ruling 2026-10-15 on #136: the bare flag stops meaning loopback
+TCP. A `tcp:127.0.0.1:8765` listener is readable by every local account
+(CWE-1188, threat model TB-4), and it was what an operator got for
+naming no transport at all.
+
+- Bare `--data-socket` → `unix:/run/sloth/sloth.sock`. `/run/sloth` is
+  validated by `sfile_system_dir()` — real directory, not a symlink,
+  owned by root or the effective uid, not group/other-writable — and
+  never created or chmod'ed.
+- Failure exits `2` with the remedy (`RuntimeDirectory=sloth`, or
+  `install -d -m 0750 -o <euid> /run/sloth`, or the explicit
+  `tcp:127.0.0.1:8765`). **No silent TCP fallback.**
+- Explicit `unix:`/`tcp:` specs unchanged. The shipped unit already
+  passes the `unix:` spec explicitly, so production is unaffected.
+- Code: `data_socket_default_spec(run_dir_ok)` (pure),
+  `data_socket_default_dir_ok()`, `data_socket_default_refusal()` in
+  `src/data_socket.c`; `src/main.c` argv parsing and `--help` text.
+- Pages: [[cli-reference]], [[data-socket-exposure]] (§1 table, new
+  §1.1, §4.1 notice, §5.1 typed spec), [[jsonl-schema]] transports,
+  [[threat-model]] TB-4. README and `examples/stunnel/README.md` now
+  type the loopback spec.
+- Guards: `tests/test_docs_consistency.c ::
+  test_data_socket_default_documented` pins `--help`, the
+  cli-reference row and README to `DATA_SOCKET_DEFAULT_SPEC`;
+  `test_main_assigns_no_tcp_default` reads `src/main.c` for a TCP
+  literal assigned to the spec.
+
+## 2026-10-15 — Radiotap applied before parsing: one gate, DATAPAD out, FCS false positives pinned (#123)
+
+**Why.** #122 gave `radiotap_info_t` `fcs_present` / `datapad` and taught
+both monitor entry points to strip the FCS and decode with the hints.
+Three things in #123 were still open: `on_probe_frame()` read `it_len`
+itself and discarded `radiotap_parse()`'s verdict, so an `it_len` below
+the 8-octet fixed header (which the parser rejects) was accepted and the
+"802.11 frame" began inside the present bitmap (defect H); the
+data-frame observers in `probe.c` take a bare `(dot11, len)` and put
+LLC at the end of the MAC header, so with DATAPAD an EAPOL handshake
+was read two octets early and missed; and nothing in the capture-path
+suite pinned what the FCS strip buys a beacon — `fuzz_ie_overruns`
+climbing on every healthy beacon on ath9k/rt2800 (`MGMT_FUZZ` on clean
+air) and `ie_order_hash` suppressed (defect G).
+
+**What landed.**
+
+- `src/capture/probe.c` — `if (!radiotap_parse(...)) { tally; return; }`
+  is the gate, and `rt.hdr_len` the offset; the private `it_len` read is
+  gone. Refusals are counted in `mon_radiotap_reject_total()` and
+  published as `capture_health_t.parse_rejects` by
+  `probe_health_poll()`.
+- `src/capture/probe.c` — for data frames, when the view's `body_off`
+  exceeds `hdr_len` the pad is removed into a static buffer before
+  `eapol_observe_dot11()`, `frag_observe()`, `pm_forge_observe()` and
+  `queue_evict_observe_downlink()` run. Removing it once, rather than
+  teaching four observers the hint, also keeps the EAPOL collector's
+  verbatim `DLT_IEEE802_11` handshake export free of pad octets. The
+  evidence ring still keeps the capture exactly as delivered.
+- `src/views/iface.c` — `mon rt-reject N` on the health strip, only when
+  non-zero. Not in JSONL.
+- Docs: [[monitor-mode]] Limits, [[jsonl-schema]] `beacon` row
+  (semantics corrected, no field change), `docs/views/beacons.md`,
+  `docs/views/interfaces.md`.
+
+**Tests** (`tests/test_capture_path.c`, through `probe_test_dispatch()` /
+`capture_test_dispatch()`): FCS beacon with a `DD 7F 00 00` trailer →
+`fuzz_ie_overruns == 0`, `ie_order_hash != 0`, and the same octets with
+the flag clear → 1 overrun, hash 0 (the control); DATAPAD QoS EAPOL M1
+→ one event, flag clear → none; DATAPAD+FCS UDP/53 query →
+`dns_log` record; `it_len = 4` → no frame, reject tally +1, health poll
+agrees; 100 bad-FCS frames still reach the monitor ring, the evidence
+ring and `rf_quality` (100 % bad-FCS). `tests/test_state.c`: the strip
+entry.
+
+**Mutations** (each `grep -c` = 1 applied, 0 after the inverse edit,
+green restored):
+
+- `rt.fcs_present` → `0` in `on_probe_frame()`'s
+  `dot11_fcs_strip_len()` call: red in
+  `test_an_fcs_beacon_walks_no_phantom_element` and
+  `test_fcs_is_stripped_before_the_frame_is_recorded`.
+- `out->body_off = need;` in `dot11_frame_decode()`: red in
+  `test_a_datapad_eapol_m1_reaches_the_collector`,
+  `test_a_datapad_dns_query_reaches_the_dns_log`,
+  `test_radiotap_datapad_frame_reaches_the_ip_decoder`.
+- depad block disabled (`if (0 && ...)`) in `probe.c`: red in
+  `test_a_datapad_eapol_m1_reaches_the_collector` only.
+- `radiotap_parse()` return discarded: red in
+  `test_a_short_radiotap_length_is_refused_and_counted` and the
+  oversized-`it_len` case of
+  `test_monitor_seam_rejects_frames_below_the_guards`.
+- `mon rt-reject` printed unconditionally: red across the
+  `test_health_strip_*` quiet cases and
+  `test_health_strip_reports_radiotap_rejects`.
+
+**Not claimed / deferred.** Bad-FCS frames are still parsed by every
+per-type observer — pinned, not decided; that policy is open. The IP
+stream's `cap_health.parse_rejects` stays 0: `capture.c`'s radio arm
+already gates on `radiotap_parse()` but does not tally (it returns one
+"not decodable" for many reasons, and splitting them is the sensor-health
+tally work, `SH_PF_RADIOTAP_BAD`, P5). `radiotap_parse()` still does not
+check `it_version == 0`.
+
+## 2026-10-15 — Privilege drop after capture opens, default on for root runs (#140)
+
+**Source**: `src/privdrop.c`, `src/privdrop.h`, `src/main.c`,
+`src/capture/probe.c` (`probe_set_iface`),
+`packaging/systemd/sloth-sensor.service`, `tests/test_privdrop.c`,
+`tests/test_unit_file.c`, `tests/test_capture_path.c`.
+
+**Updated pages**:
+
+- [cli-reference.md](cli-reference) — new "Privilege" group:
+  `--user NAME` (default `sloth` when the account exists) and
+  `--no-privdrop`; the three stderr announcements; what a dropped run
+  can no longer do (`[m]` onto a new radio, the other-user pid map,
+  writing `/etc/avahi/services`); exit-code `2` row gains the four
+  privdrop refusals.
+- [deployment.md](deployment) — §3.3 "Inside the process": what is
+  shed and when, the steady-state `CapEff: 0000000000001000` under the
+  shipped `--hop` unit, and the hand-run default; §3.5 the new
+  `SystemCallFilter=capset` re-allow and why it is safe; §5 the
+  `/proc/<pid>/status` check; §6 no longer says there is no in-process
+  drop.
+- [monitor-mode.md](monitor-mode) — new section: why `CAP_NET_RAW`
+  is needed only to open the radio and `CAP_NET_ADMIN` for every
+  `--hop` retune.
+- [threat-model.md](threat-model) — TB-2 "Enforced since #140" and
+  its remaining unchecked cases; the §5 row for "Root for the life of
+  the process" moves to **Closed**.
+
+**Notes**:
+
+Owner ruling 2026-10-15, "only use root when necessary", made this a
+default rather than the opt-in the issue body first proposed. The split
+follows `observe_resolve_profile()` (#84): `privdrop_resolve()` is a
+pure plan, `privdrop_apply()` performs it with raw `capget`/`capset`/
+`prctl`/`setres[ug]id` (no libcap) and reads every step back, failing
+closed with exit `2`.
+
+Placement in `main()`: after `capture_open()`/`probe_open()` and the
+scope verdict, before `--pcap-dir`/`--eapol-dir`/`-o`/`--db`/socket/
+discovery open — so every sink is created as the account the run lives
+as and `secure_file.c`'s ownership check holds against that account.
+`dns_init()` moved below the drop because it starts the `--allow-active`
+resolver thread, and `capset`/`no_new_privs` are per-thread: a worker
+created earlier would have kept root's set.
+
+Deviations from the issue body, each forced by the kernel or the
+ruling: the apply order runs `PR_CAPBSET_DROP` **first**, while
+`CAP_SETPCAP` is still effective (after `capset` or a `setresuid` away
+from 0 it is gone and the drop would `EPERM`); the bounding drop is
+skipped when `CAP_SETPCAP` is not held (the shipped unit, whose own
+`CapabilityBoundingSet=` already does that job); `keep_net_admin` is
+`(hop || allow_active) && held`, because `capset` cannot grant a
+capability the permitted set lacks; `PRIVDROP_NONE_ROOT_ANNOUNCED`
+became `PRIVDROP_ROOT_KEEP_UID` (uid 0 kept, capabilities shed) plus
+`PRIVDROP_DISABLED` (`--no-privdrop`), since the ruling forbids a root
+run that silently stays fully root.
+
+`capset` is in systemd's `@privileged`, which the shipped unit denies.
+Measured with `systemd-run --user` under the unit's filter lines: the
+binary exits `2` at the drop ("capset: Operation not permitted")
+without the new `SystemCallFilter=capset` line, and runs with it. The
+binary and the unit therefore have to be upgraded together.
+
+`probe_set_iface()` now opens the new handle before stopping the old
+one. A dropped run has no `CAP_NET_RAW`, so `[m]` onto a new radio
+fails at the open; stopping first would have turned that refusal into
+a lost radio.
+
+**Mutations (each applied, `grep -c` = 1, red, inverse edit, `grep -c`
+= 0, green).**
+
+1. `keep_net_raw = 1` in `privdrop_resolve()` — 6 tests red, including
+   `test_net_raw_is_never_kept_by_a_shedding_plan` (24 shedding plans
+   checked) and the forked apply test (the child cannot `capset` a cap
+   it does not hold).
+2. `want_admin = req->hop` (the `allow_active` term dropped) —
+   `test_allow_active_alone_keeps_net_admin` and
+   `test_describe_names_uid_account_and_kept_cap` red.
+3. `exit_code = 0` on `REFUSE_NO_SUCH_USER` —
+   `test_unknown_user_is_refused_with_exit_2` red.
+4. The `PR_SET_NO_NEW_PRIVS` call removed from `privdrop_apply()` —
+   `test_apply_unprivileged_plan_sets_nnp_and_sheds` red (child exit 10,
+   the readback refuses).
+5. `ROOT_KEEP_UID` with `shed_caps = 0` (the "silently stays fully
+   root" case) — 4 tests red.
+6. `SystemCallFilter=capset` commented out of the unit, and separately
+   moved onto the `@system-service` line *before* the deny —
+   `test_unit_sandbox_keys_present` red both times.
+7. The pre-#140 `probe_iface` clear put back in the failed-open branch
+   of `probe_set_iface()` —
+   `test_a_failed_retarget_open_keeps_the_current_radio` red in
+   `sloth_test_pcap`.
+
+**Not claimed.** The root half of `privdrop_apply()` — `setresuid`,
+`setgroups`, `PR_CAPBSET_DROP`, ambient clear under real caps — cannot
+run in CI (non-root) and is the hand checklist on the issue:
+`CapEff: 0000000000001000` with `--hop`, `0` without, `NoNewPrivs: 1`,
+`chan_retune_failures` staying 0. That a live probe worker survives a
+refused `[m]` needs a real radio and is argued from the code.
+
+## 2026-10-15 — Alert identity: hash-first lookup and incident side state (#112)
+
+`find_by_key()` compares a 64-bit FNV-1a per slot before `strcmp`
+(which still decides — a forced-collision test proves it), and looks a
+key up as it will be stored, so an over-long key no longer opens a new
+incident every tick. `pcap_cool[]` became a per-key side table that
+also carries `pcap_path`, `pcap_write_failures`, `reopen_count` and,
+after an eviction only, `first_seen`. `alert.*` records gain the
+additive `reopen_count`. Pages: [[jsonl-schema]], [[alerts]].
+
+## 2026-10-15 — Typed alert-key builder (#112)
+
+`src/alert_key.h`: MAC / IP / number / token / hex / remote-string /
+set components, each with a fixed shape. A remote string is a
+sanitised readable prefix plus the FNV-1a of the full string, so two
+values sharing a prefix can no longer merge into one incident the way
+`%.30s` merged them. Overflow yields `""` and `fire()` now refuses an
+empty key. The nine rules that put remote-chosen text in a key migrate
+one per commit; [[alerts]] → *Dedup key shapes* carries the
+before/after table, [[jsonl-schema]] the `key` note.
