@@ -2925,3 +2925,197 @@ protected-frame tests and one mode test, each mutation-proved. The
 `docs/views/alerts.md` `SA_QUERY_FLOOD` row carries the scope note:
 unprotected SA Query only, which on a non-PMF BSS is itself a finding.
 No length heuristic for protected SA Query in this slice.
+
+## 2026-10-14 — Threat model page: assets, adversaries, trust boundaries (#133)
+
+New page [threat-model.md](threat-model): the five assets
+(A1 captured third-party data, A2 sensor host, A3 operator decision
+surface, A4 downstream parsers, A5 build/provenance), the four
+adversaries (ADV-1 on-air/on-wire, ADV-2 local unprivileged account,
+ADV-3 operator-supplied files, ADV-4 upstream compromise), the seven
+trust boundaries (TB-1 pcap edge through TB-7 build/CI) with what is
+enforced and what is known unchecked at each, and the finding → boundary
+map for the 2026-10 architecture review with a CWE, a status and an
+owning Track X slice per row. Every security issue from here on cites
+the IDs instead of restating the model. Linked from `index.md` under
+"Start here".
+
+Re-verifying the issue body against the tree moved five map rows from
+"finding" to "closed" or "narrowed" before the page was written: the
+`discovery.c` `fopen` and the `eapol_log.c` name passthrough (#134), the
+`NOFOLLOW` `#ifdef` (#134, now a compile-time floor), `alert_pcap.c`'s
+`localtime()` (#134, `localtime_r`), and the unit executing the build
+tree (#139). The page records the tree as it is dated, not as the issue
+described it; cited line numbers in the issue (`capture.c:1115`,
+`probe.c:268`) had drifted by a few lines and the page names the
+functions instead. Two facts the issue did not state were checked and
+added: no `sqlite3_db_config()` call exists anywhere in `src/` or
+`research/`, and the data-socket stall timer runs only while bytes are
+queued, so an idle peer is held indefinitely.
+
+No code in this slice; `test_docs_consistency` is the gate (wikilinks,
+relative links, index reachability, counts).
+
+---
+
+## 2026-10-14 — Data-socket hygiene: per-peer slot cap, idle timeout, loopback-TCP notice (#135)
+
+**Source**: `src/data_socket.c`, `src/data_socket.h`, `src/tune.c`,
+`src/tune.h`, `src/jsonl.c`, `src/main.c`, `tests/test_data_socket.c`,
+`tests/test_tune.c`.
+
+**Updated pages**:
+
+- [data-socket-exposure.md](data-socket-exposure) — new §4.1 "Slots
+  and idle": who counts as a peer (`SO_PEERCRED` uid on `unix:`,
+  `getpeername` address on `tcp:`, one shared capped bucket for the
+  unidentifiable), what happens over the cap, the idle rule and why 900 s
+  is three heartbeats, what the cap does **not** guarantee, and the new
+  loopback-TCP start-up notice. The page also gained the
+  Summary / Sources / Last-updated header it had been missing.
+- [cli-reference.md](cli-reference) — the `--tune` row names
+  `socket.max_per_peer` (4, 1..16) and `socket.idle_secs` (900, 0 =
+  never); the `--data-socket` row names the notice.
+- [jsonl-schema.md](jsonl-schema) — `sensor_health` gains
+  `socket_peer_refused` and `socket_clients`, appended after `tuned`;
+  example line updated.
+
+**Notes**:
+
+Before this slice `MAX_CLIENTS 16` was the only limit on the data
+socket, and the 30 s stall timer ran only while a client held queued
+bytes, so one peer could take every slot and a client sloth never wrote
+to kept its slot for the life of the process (CWE-770). The cap is
+decided at `accept()` from what the kernel vouches for; an
+unidentifiable peer is capped, never exempt. No default changed: the
+bare-flag `tcp:127.0.0.1:8765` is announced as readable by every local
+account (CWE-306) and left for #136's ruling.
+
+Four mutations, each applied with `sed`, proven present with `grep -c`,
+run red, reverted with the inverse `sed`, proven absent, run green:
+
+- `peer_slots(&peer) >= cap` → `>`: `test_per_peer_cap_refuses_the_extra_connection`,
+  `test_per_peer_cap_default_is_four`, `test_per_peer_cap_frees_with_the_slot`,
+  `test_unknown_peers_share_one_capped_bucket` red (12 assertions).
+- `c->off < c->len &&` re-added to the idle condition:
+  `test_idle_client_is_closed_with_nothing_queued`,
+  `test_idle_clock_restarts_on_delivery` red.
+- `peer.kind != DS_PEER_UNKNOWN &&` gating the cap (unknown = unlimited):
+  `test_unknown_peers_share_one_capped_bucket` red, and only it.
+- `idle > 0 &&` removed (no off switch): `test_idle_zero_disables_the_rule` red.
+
+One existing test's premise expired: `test_tick_caps_at_max_clients`
+feeds dup'd listener fds through the accept seam, which are all
+"unknown" and so now stop at the per-peer cap of 4. It pins the
+*global* guard, so it opens `socket.max_per_peer` to 16 and its claim
+stands; the unknown-bucket cap has its own test. The two clock-seam
+stall tests now install the injected clock *before* the accept, because
+with an idle rule a client stamped from the real monotonic clock on a
+seconds-old CI host would read as idle on the first injected tick
+(#109's lesson).
+
+## 2026-10-14 — Decode each 802.11 frame once: `dot11_frame_t` view, `tests/frame_build.h`, EAPOL +HTC fix (#122)
+
+**Why.** ~12 observers re-derived type/subtype/flags/header length/
+Protected/addresses from the raw `(dot11, len)` pair, and
+`src/dot11_data.c` was an opt-in helper rather than a choke point. The
+three +HTC fixes of 2026-10-14 (#95) were one instance of the class;
+`src/eapol_log.c` still carried a seventh copy of the header formula
+that added HT Control for every data frame with the Order bit set, so a
+non-QoS StrictlyOrdered EAPOL frame (§9.2.4.1.10) had its LLC header
+read four bytes late and the handshake was silently missed. Every
+offset stayed in bounds; ASan/UBSan and the fuzz targets are
+structurally blind to this class.
+
+**What landed.**
+
+- `src/dot11_frame.{h,c}` — `dot11_frame_decode()` fills a
+  `dot11_frame_t`: type/subtype/flags, `has_qos` / `has_htc` /
+  `has_addr4` (the §9.2.4.1.10 rule lives here and nowhere else),
+  `hdr_len`, datapad-aware `body_off` / `body_len`, positional `a1..a4`
+  and Table 9-26 roles (`bssid`/`sa`/`da`/`ta`/`ra`, NULL when the
+  clause defines none — control frames are RA/TA only, a WDS frame has
+  no single BSSID), `seq_num` / `frag_num` / `tid` / `amsdu` (−1 when
+  absent), and the radiotap `fcs_stripped` / `bad_fcs` record.
+  `dot11_frame_body()` refuses a Protected body; `dot11_frame_payload()`
+  locates LLC/SNAP with the `dot11_data` status codes;
+  `dot11_fcs_strip_len()` is the FCS arithmetic for a possibly
+  truncated capture. Runt → 0 with `hdr_len == -1`; type-3 Extension
+  frames are reported, not decoded.
+- `src/dot11_data.c` — every entry point is now a wrapper over the view;
+  the formula body is deleted. `tests/test_dot11_data.c` was the
+  regression net for that commit (unchanged, 17666 before and after).
+  One narrowing: `dot11_data_header_len()` / `dot11_mgmt_hdr_len()`
+  return −1 for a frame of the other type instead of computing a header
+  the frame does not have.
+- `src/radiotap.c` — `radiotap_info_t` gains `fcs_present` and
+  `datapad`, the two FLAGS bits the view consumes (both were stepped
+  over before).
+- `tests/frame_build.h` — spec-derived builder: `fb_dot11_hdr()` appends
+  FC, Duration, A1–A3, SeqCtl, then A4 / QoS / HTC **iff the test says
+  so** — presence is stated, never inferred from the flags, which is
+  the difference between a builder that checks the parser and one that
+  copies it. `fb_fcs()` is the real 802.3 CRC-32 (check value pinned);
+  `fb_ciphertext()` never starts `AA AA 03`; `fb_radiotap()` builds a
+  header with FLAGS / CHANNEL / DBM_ANTSIGNAL in bit order.
+- **Fix A** — `src/eapol_log.c :: eapol_observe_dot11()` takes
+  `dot11_data_header_len()` and `dot11_data_addrs()`; its own formula
+  and address switch are deleted. Own commit, because `eapol_log.c` is
+  +20 on the risk gate. See [[pcap-export]] §3.
+
+**Mutation (A).** `has_htc` rule in `src/dot11_frame.c` changed from
+`order && (type == 0 || has_qos)` to `order` (`grep -c` = 1 applied,
+0 after the inverse edit): 33 assertions red across
+`test_m1_non_qos_strictly_ordered_is_recorded` (eapol),
+`test_header_length_table` (frame view),
+`test_order_bit_adds_nothing_without_qos`,
+`test_order_bit_composes_with_four_address` (dot11_data) and
+`test_order_bit_does_not_hide_a_plaintext_frame` (fragattack).
+`test_m1_qos_with_htc_is_recorded` stayed green, as it should — the two
+cases are separable. Restored green.
+
+- **Decode once in `probe.c` / `capture.c`.** `on_probe_frame()` strips
+  the FCS radiotap announces (`dot11_fcs_strip_len(caplen, origlen,
+  fcs_present)`, so a snaplen-truncated capture strips only the trailer
+  octets it still holds), builds one `dot11_frame_t` with the
+  FCS/DATAPAD/BADFCS hints, and reads `type`/`subtype`/`retry`/`a1`/
+  `a2`/`bssid`/`sa`/`da`/`seq_num` and the body from it; every inline
+  `dot11[...]` read and `dot11_mgmt_hdr_len()` call in that function is
+  gone. The observers keep their `(dot11, len)` signatures this slice.
+  `capture.c :: decode_frame()` gained `origlen` and its
+  `DLT_IEEE802_11_RADIO` arm goes `radiotap_parse` → hints →
+  `dot11_frame_decode` → `dot11_frame_payload`, with the FCS taken off
+  the length handed to the IP decoder and DATAPAD honoured (a 26-octet
+  QoS header puts LLC/SNAP at 28; before, such a frame was dropped as
+  bare LLC).
+- **Fix I** — the stale `if (dot11_len < 36) return;` ahead of the
+  assoc/reassoc/probe-response arm is deleted; the floor is the view's
+  header plus the subtype's fixed part (`mhdr + 6`, or `+ 12` for a
+  probe response). A 30–35-octet (re)association response is legal and
+  now reaches `assoc_observe()`. A Protected (ciphertext) body in that
+  arm is refused by `dot11_frame_body()` instead of parsed.
+- Operator-visible: the monitor packets band's per-frame length now
+  excludes the FCS when radiotap says one is present; a CTS/ACK that
+  arrives with trailing octets no longer shows a TA made from them;
+  short association grants appear in the assoc view. No JSONL value
+  changes.
+- Builders converted to `frame_build.h`: `test_eapol_log.c ::
+  build_frame` (now `build_frame_opt`, capped at exactly 24 + 8 + n
+  because `feed_exact()` mallocs that many — the first draft capped at
+  a round 256 and ASan-less `free()` caught the heap overrun instead),
+  `test_capture_path.c :: mon_frame`, and `test_dot11_data.c ::
+  build_data` in its own commit — that one computed the header length
+  with the production formula, so it was a tautology.
+
+**Mutation (I).** `if (dot11_len < 36) return;` reinserted at the top
+of the assoc/probe-response arm in `src/capture/probe.c` (`grep -c` =
+1 applied, 0 after the inverse `sed '/.../d'`): 10 assertions red in
+`tests/test_capture_path.c :: test_a_short_assoc_response_records_the_grant`
+(both the 30- and the 33-octet response), driven through
+`probe_test_dispatch()`. Restored green, 431/0 in `sloth_test_pcap`.
+
+**Not claimed.** Observers other than `eapol_log.c` still re-derive
+header fields from `(dot11, len)` through the `dot11_data` wrappers;
+their migration to taking the view directly is the next slice. The
+`src/action_snoop.c` copy is owned by a parallel slice this round and
+was not touched here.

@@ -13,6 +13,7 @@
 
 - [[sloth]]
 - [[architecture]]
+- [[threat-model]]
 - [[views-catalog]]
 - [[dashboard]]
 
