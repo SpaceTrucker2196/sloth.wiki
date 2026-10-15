@@ -58,6 +58,7 @@
 - [[posture-report]]
 - [[jsonl-schema]]
 - [[data-socket-exposure]]
+- [[deployment]]
 - [[sqlite-schema]]
 - [[ring-buffers]]
 
