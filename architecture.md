@@ -3,16 +3,22 @@
 
 **Summary**: How sloth's source is organised: header → CLI → platform vtable → capture pipeline → per-protocol parsers → state → views.
 
-**Sources**: `CLAUDE.md`, `Makefile`, `tests/test_build_recipe.c`, `src/sloth_clock.h`, `src/dot11_frame.h`, `src/capture/probe.c`, `docs/views/connections.md`, `docs/views/packets.md`, `docs/views/dashboard.md`, `docs/views/devices.md`.
+**Sources**: `CLAUDE.md`, `Makefile`, `tests/test_build_recipe.c`, `src/sloth_clock.h`, `src/poll.h`, `tests/test_poll.c`, `src/dot11_frame.h`, `src/capture/probe.c`, `docs/views/connections.md`, `docs/views/packets.md`, `docs/views/dashboard.md`, `docs/views/devices.md`.
 
-**Last updated**: 2026-10-15 (#115: derived source lists, `libsloth_core.a`, per-config object directories).
+**Last updated**: 2026-10-15 (#117: view and alert-type lists generated from `.def` files; #115: derived source lists, `libsloth_core.a`, per-config object directories)., #113, #125
 
 ---
 
 ## Tree
 
 ```
-include/sloth.h            -- central header: shared structs, view_t enum, VIEW_COUNT
+include/sloth.h            -- central header: shared structs; re-includes the two below
+include/sloth_view.h       -- view_t, VIEW_COUNT, view_label(), view_for_key()
+include/sloth_views.def    -- the view list: one X(ID, label, key, slug) row per view
+include/sloth_alert.h      -- alert_type_t, ALERT_TYPE_COUNT, alert_type_name(), alert_technique()
+include/sloth_alerts.def   -- the alert-type list: one X(ID, technique) row per rule
+include/sloth_compat.h     -- SLOTH_STATIC_ASSERT, the C99 compile-time assertion
+tools/docs_counts.sh       -- `make docs-counts`: rewrites the prose counts from the .defs
 src/main.c                 -- CLI, signal handlers, poll loop
 src/tui.c / tui.h          -- ncurses rendering, colour init, key polling (ANSI fallback)
 src/platform/linux*.c      -- rtnetlink, nl80211, /proc readers, INET_DIAG
@@ -24,7 +30,7 @@ src/views/*.c              -- one file per VIEW_*
 src/md5.c                  -- embedded MD5 for JA3 (RFC 1321 vectors verified)
 src/sloth_clock.c          -- the one clock seam: sloth_wall() / sloth_mono_ms()
 tests/                     -- unit tests, fake platform, scenarios
-tests/fuzz/fuzz_*.c        -- libFuzzer harnesses; one Makefile rule builds them all
+tests/fuzz/fuzz_*.c        -- libFuzzer harnesses; one rule per archive builds them all
 build/<cfg>/               -- objects + libsloth_core.a per configuration (ignored)
 docs/views/*.md            -- per-view deep dives
 ```
@@ -39,7 +45,7 @@ docs/views/*.md            -- per-view deep dives
   ARP, LLC, and unknown ethertypes are filtered before the ring buffer.
   The packet ring itself is private to the capture thread and reaches
   `sloth_state_t` only as a per-poll copy (`capture_ring_snapshot()`,
-  first thing in `poll_data()`, #111) — see [[ring-buffers]]. The
+  the first SNAPSHOT stage of `poll_tick()`, #111/#113) — see [[ring-buffers]]. The
   802.11 side (`src/capture/probe.c`) follows the same rule, and every
   module it feeds, `src/fragattack.c` included since #111, holds its
   tables behind its own mutex.
@@ -110,8 +116,21 @@ Since #115 every binary is derived from one set of source lists in the
   no snooper and no alert code. A new module or harness needs no
   Makefile edit — the hand-kept inline lists this replaced failed CI on
   2026-10-14 when a module they named gained a dependency.
+- The exception is a harness whose seam exists only under `WITH_PCAP`
+  (`fuzz_decode_frame`, over `capture_test_decode_frame()`, #125). Those
+  are named in `FUZZ_PCAP_TARGETS` and link a second archive,
+  `build/fuzz-pcap/`, compiled with `-DWITH_PCAP` and linked with
+  `-lpcap`. `make fuzz` runs them after the plain targets; `FUZZ_PCAP`
+  says what a missing `<pcap.h>` means — `auto` (default) prints a
+  `SKIPPED` line naming each target, `1` fails, `0` never runs them.
+  `make fuzz-pcap` runs only that half.
+  `tests/test_docs_consistency.c :: test_every_fuzz_harness_is_built`
+  holds the list to the directory: no name without a harness, no
+  WITH_PCAP-seam harness off the list, no plain harness outside
+  `FUZZ_SRCS`.
 - Objects live in `build/n<NCURSES>p<PCAP>w<WIFI>s<SQLITE>/` (`embedded`
-  is `n0p0w1s0`), `build/test/`, `build/test-pcap/` and `build/fuzz/`.
+  is `n0p0w1s0`), `build/test/`, `build/test-pcap/`, `build/fuzz/` and
+  `build/fuzz-pcap/`.
   Each directory carries a flags stamp, so changing `EXTRA_CFLAGS`
   recompiles instead of reusing objects built without, say, `-Werror`;
   `sloth` relinks when the configuration changes even if no object is
@@ -124,6 +143,40 @@ Since #115 every binary is derived from one set of source lists in the
 The "`make clean` between configs" rule in `agents/AGENTS.md` stays in
 force until the per-config directories have a week of green CI behind
 them; relaxing it belongs to the batched `agents/` change (#119).
+
+## Tick
+
+One pass of the main loop is `poll_tick()` (`src/poll.c`, #113): a
+table of named stages, each tagged with a phase, run in table order.
+`main.c :: poll_data()` only builds the `poll_ctx_t` — one wall and one
+monotonic reading through the clock seam, the research handle, and two
+hooks for consumers that live in the app rather than the core library
+(the tui alert-hot list, the channel-hop scheduler).
+
+| Phase | What runs | Reads |
+|---|---|---|
+| PLATFORM | `g_platform` ifaces / conns / Wi-Fi / ARP / DHCP, capture + probe + persist health, scope pins, first-tick stats baseline | the kernel |
+| SNAPSHOT | `capture_ring_snapshot()` first, then every capture-fed `*_snapshot(s)` | module tables, under their locks |
+| DERIVE | history + bandwidth, channel summary + control-frame annotation, RF quality, scan, beacon detection, recurring transit, sensor registration + merged Wi-Fi model, twins | this tick's snapshots |
+| ALERTS | `alerts_update()` | everything above |
+| POST | research coverage, KARMA, alert-hot, devices, top hosts, channel hop | this tick's alerts |
+| EMIT | JSONL connections, twin episodes, state snapshots | all of it |
+| DURABLE | `db_tick()` on its own cadence | all of it |
+
+`test_phases_are_monotonic` pins that no stage precedes a stage of an
+earlier phase; the end-to-end tests in `tests/test_poll.c` run the real
+table on the fake platform. The hand-sequenced `poll_data()` it replaced
+had six stale reads, each one tick late: JSONL state before the
+snapshots, twins before beacons, the channel summary before beacons,
+sensor and `wifi_merged` records before registration, recurring transit
+after the alert pass, and RF quality / beacon detection on the raw wall
+clock while the alert engine read the seam. Stages gated on `WITH_PCAP`
+keep that gate, so the WITH_PCAP cases run in `sloth_test_pcap`.
+
+Not in the table: the `(out, max)` copies (`pm_forge`, `wps_track`,
+`queue_evict`) that a rule takes under the module's own lock at the
+point it reads them. They have no `sloth_state_t` field for a stage to
+fill.
 
 ## State
 
@@ -138,14 +191,61 @@ poll.
 
 - `make test` returns 0. Never commit a red test.
 - `make` is warning-clean.
-- `VIEW_COUNT` must stay in sync across `include/sloth.h`,
-  `tests/test_state.c`, and `tests/test_arp.c` when adding / removing a view.
+- Views and alert types are each one list, not several kept in step
+  (see *Generated lists* below). Adding a row is the whole registration;
+  `make docs-counts` then updates the prose counts, and
+  `tests/test_docs_consistency.c` fails until it has.
 - Parser tests use raw byte arrays built from RFCs — no parser-feeds-itself
   circular tests.
+
+## Generated lists (#117)
+
+Two enums used to be hand-synced across five places each. `VIEW_COUNT`
+was hardcoded as `35` in two tests, the label table, the `tui.c` draw
+switch and the `main.c` key switches all listed every view again, and
+`alert_type_name()` / `alert_technique()` were two 75-arm switches held
+total only by `-Wswitch` under CI's `-Werror`. Every slice adding a view
+or a rule edited all of them, plus about six prose counts in the docs —
+the collision point when slices land in parallel.
+
+Each list is now an X-macro `.def` file, and everything else is expanded
+from it:
+
+| List | Row | Expanded into |
+|---|---|---|
+| `include/sloth_views.def` | `X(ID, "label", "key", slug)` | `view_t` + `VIEW_COUNT`; `view_label()` (`"[key] label"`, assembled at compile time) and `view_for_key()` in `src/view_labels.c`; the draw dispatch in `src/tui.c` (`view_<slug>_draw`); the per-view key dispatch (`view_<slug>_key`) and the global view-select in `src/main.c` |
+| `include/sloth_alerts.def` | `X(ID, "T1xxx" or "")` | `alert_type_t` + `ALERT_TYPE_COUNT`; the `alert_type_name()` and `alert_technique()` tables in `src/alerts.c` |
+
+Row order is the enum order. For views that is the Tab cycle and the
+help card's order; for alert types the values are carried by the JSONL
+`ty` field and the SQLite store, so rows are appended, never inserted or
+reordered. `alert_type_name()` is the enum spelling stringized, so it
+cannot drift from the enum. The dispatch switches have no `default:`, so
+`-Wswitch` still names a missed value if one is ever hand-written back.
+
+`SLOTH_STATIC_ASSERT` (`include/sloth_compat.h`) is the C99 form — a
+negative-size array typedef, since `_Static_assert` is C11 — and pins
+each table's length to its count and each view key to one character.
+
+`sloth.h` re-includes both headers, so none of its includers changed.
+They came first because neither depends on anything else in `sloth.h`.
+
+**Prose counts.** The docs that state how many views or rules there are
+carry the number inside a marker, `<!-- count:views -->N<!-- /count -->`
+or `<!-- count:rules -->…`. `make docs-counts` (`tools/docs_counts.sh`)
+counts the `X(` rows at column 0 of each `.def` and rewrites every
+marker; `tests/test_docs_consistency.c` asserts each marker against the
+compiled count, asserts the row count the script uses agrees with the
+compiler's, and still runs the free-prose scanner over every page, which
+now reads through the comments. `log.md` carries no markers: it is
+history. `agents/` is outside this change (its edits are batched in #119)
+and keeps its unmarked counts, still checked by the prose scanner.
 
 ## Related pages
 
 - [[platform-vtable]]
+- [[jsonl-schema]]
+- [[ring-buffers]]
 - [[views-catalog]]
 - [[alerts]]
 - [[pcap-export]]

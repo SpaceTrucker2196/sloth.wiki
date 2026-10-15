@@ -3400,3 +3400,88 @@ values sharing a prefix can no longer merge into one incident the way
 empty key. The nine rules that put remote-chosen text in a key migrate
 one per commit; [[alerts]] → *Dedup key shapes* carries the
 before/after table, [[jsonl-schema]] the `key` note.
+
+## 2026-10-15 — View and alert-type lists generated; prose counts markered (#117)
+
+`include/sloth_views.def` and `include/sloth_alerts.def` are X-macro
+lists; `sloth_view.h` / `sloth_alert.h` (re-included by `sloth.h`)
+expand the enums, and the label table, `view_for_key()`, the `tui.c`
+draw dispatch, the `main.c` view dispatch and view-select, and the
+`alert_type_name()` / `alert_technique()` tables are expanded from the
+same rows, length-pinned by `SLOTH_STATIC_ASSERT`. The hardcoded
+`VIEW_COUNT == 35` tests are gone. View and rule counts on [[sloth]],
+[[what-sloth-does]], [[views-catalog]], [[index]], [[attack-map]],
+README and MISSION.md sit in count markers (HTML comments) that
+`make docs-counts` rewrites and `make test` checks. No behaviour change:
+same keys, same order, same enum values. Pages: [[architecture]] →
+*Generated lists*, [[alerts]], [[views-catalog]], [[cli-reference]],
+[[wiki-maintenance]], [[jsonl-schema]].
+
+## 2026-10-15 — The poll tick becomes a declared phase table (#113)
+
+Architecture slice S5. `main.c :: poll_data()` sequenced ~45 calls by
+hand, sat in a file no test binary links, and had drifted into five
+verified stale reads plus a sixth found while moving them (channel
+summary before `beacon_snapshot()`). `src/poll.{h,c}` replaces the body
+with `poll_tick()` over `g_poll_stages[]` — PLATFORM, SNAPSHOT, DERIVE,
+ALERTS, POST, EMIT, DURABLE — and one `poll_ctx_t` clock reading per
+tick through the seam. `tests/test_poll.c` pins the table invariant and
+runs the real table end to end on the fake platform; every reorder was
+mutation-proved (move the stage back, watch its test go red).
+
+Contract: JSONL record **order within a tick** changed — state records
+now follow the tick's alerts and describe this tick, not the previous
+one. Shapes and fields unchanged.
+
+Pages: [[architecture]] (new *Tick* section, capture seam),
+[[jsonl-schema]] (*Order within a tick*, cadence), [[ring-buffers]],
+[[sqlite-schema]] (write path).
+
+## 2026-10-15 — Fuzz the parsers about to be refactored (#125)
+
+Six libFuzzer targets ahead of the Track P rewrites, so each rewrite
+has a sanitizer baseline to keep: `fuzz_action_observe`,
+`fuzz_assoc_request_parse` (which also hands a parsed request's MLE body
+to `mle_parse()` — one parser's bounds trusted by another),
+`fuzz_mle_parse`, `fuzz_dns_read_name` (over `dns_log_parse()` until
+P10a lifts name decoding out), `fuzz_tls_log_parse` and
+`fuzz_decode_frame`. The last reaches the static `decode_frame()`
+through a new seam, `capture_test_decode_frame()`, and not through
+`capture_test_dispatch()`: libpcap's offline buffer runs past each
+record's caplen, so only a direct call puts the fuzzer's redzoned
+buffer under the decoders.
+
+#115 had already made the plain targets a wildcard, so those five
+needed no Makefile edit. `decode_frame` lives inside `WITH_PCAP`, so it
+gets `FUZZ_PCAP_TARGETS` and a second archive (`build/fuzz-pcap/`,
+`-DWITH_PCAP`, `-lpcap`); `make fuzz` runs it after the plain targets.
+The CI fuzz job's runner has no `libpcap-dev`, so `FUZZ_PCAP=auto`
+(default) prints a `SKIPPED` line there instead of failing;
+`FUZZ_PCAP=1` makes it fatal once that job installs the package.
+[[architecture]] → build section carries the mechanism.
+`test_every_fuzz_harness_is_built` holds the list to `tests/fuzz/`.
+
+## 2026-10-15 — One bounded reader, one TLV iterator, a parse-fault tally (#126)
+
+`src/bytes.h`: `be16/be32/le16/le32/le48`, a bounded cursor (`rd_t`,
+short read → 0 + sticky fault, never past the end) and one TLV iterator
+(`tlv_next`, 1+1 and 2+2) with one overrun policy — stop and report.
+`sensor_health` gains `parse_faults` and nine `parse_fault_<kind>`
+fields from a sibling enum (`sh_parse_fault_t`), kept out of both the
+`evictions` sum and the change-only signature. Some kinds are reserved
+for later slices and reported as unmeasured, not as zero faults.
+Page: [[jsonl-schema]] → *Parse faults*.
+
+## 2026-10-15 — Operator-supplied files are untrusted bytes (#137)
+
+`rq_open()` sets `DEFENSIVE`, `TRUSTED_SCHEMA=0`, no extension loading
+and a 1 MiB `SQLITE_LIMIT_LENGTH`, reads each back, and refuses a corpus
+whose `research` is not the FTS5 table or that holds a view or trigger;
+`MATCH` still works. `db_open()` sets `DEFENSIVE`. The manifest reader
+fails on a C0/DEL byte in `latest`/`url`; a bad roster line is echoed
+bounded and sanitised; the snapshot writer escapes SSID and label
+(`\t` `\n` `\\` `\xHH`, `\x2d` for a literal `-`) and the reader
+unescapes and range-checks channel/mfp with `strtol`. Pages:
+[[research-corpus]], [[sqlite-schema]], [[manifest-format]],
+[[wifi-sigint-techniques]] (snapshot format), [[cli-reference]],
+[[threat-model]] (TB-6, two risk rows closed).
