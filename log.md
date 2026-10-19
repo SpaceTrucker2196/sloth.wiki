@@ -3698,3 +3698,64 @@ gains `--target {test,replay-check,all}`. Created [[replay-integration]]
 (linked from [[index]]); updated [[cli-reference]] (Replay group, exit
 code 1, build targets), [[jsonl-schema]] (`capture_iface` /
 `monitor_iface` = `replay`), [[mutation-testing]] (`--target`).
+
+## 2026-10-19 — #132: one transport dispatch; IP length, fragments, IPv6 extension headers
+
+`src/capture/capture.c`: `l4_from_ipv4()` / `l4_from_ipv6()` reduce an
+IP packet to its transport segment, `decode_l4()` is the one
+TCP/UDP/ICMP dispatch for both versions (IPv6 gains the Kerberos/88 and
+SNMP/161-162 arms its copy had lost), and `decode_tcp()` reads the data
+offset once for the thirteen `try_*` observers. IPv4 Total Length and
+IPv6 Payload Length clamp the segment, so Ethernet padding no longer
+reaches the payload parsers; a non-first fragment is labelled
+`IPv4 frag` / `IPv6 frag` and not parsed; IPv6 Hop-by-Hop, Routing,
+Destination Options, AH and Fragment headers are walked, and
+`packet.proto` is the protocol the walk ends on. The reserved
+parse-fault kinds `ip_truncated` and `ip_fragment` are now measured.
+Pages: [[jsonl-schema]] (`packet.info` values, the two kinds),
+[[architecture]], [[kerberos-snoop]], [[snmp-snoop]];
+`docs/views/packets.md`.
+
+## 2026-10-19 — one DNS name reader; the shipped TLS/HTTP parsers under test (#131)
+
+`src/dns_wire.{c,h}`: `dns_read_name()` / `dns_skip_name()` (RFC 1035
+§4.1.4) replace the three verbatim `read_name()` copies in
+`dns_snoop`, `dns_log` and `mdns_snoop` and `nbns_snoop`'s
+`skip_name()`. The shared reader refuses the reserved label types
+`01`/`10`; the copies refused only `10`, and NBNS refused neither. The
+compression bound is unchanged: 20 pointers followed, the 21st refused.
+The reader copies raw; marking stays at the stores (#138), and the
+passive DNS cache (`dns_set_resolved`) joins them. `sni_snoop()` and
+`http_snoop()` are now wrappers over `tls_log_parse()` /
+`http_log_parse()`, and `src/sni_snoop.c` / `src/http_snoop.c` are gone
+(the credential scanner moved to `http_log.c`). Running their suites
+through the shipped parsers found three divergences, each resolved
+toward the spec: session_id > 32 and empty cipher_suites (RFC 8446
+§4.1.2) and a lowercase method (RFC 9110 §9.1). All `u16be` statics →
+`be16` from `src/bytes.h`. `fuzz_dns_read_name` drives the reader
+directly. Pages: [[jsonl-schema]] (versioning note),
+[[ja3-fingerprinting]].
+
+## 2026-10-19 — #130: observers consume the frame view
+
+Every 802.11 observer gained a view entry (`*_frame(const dot11_frame_t
+*f, ...)`) and `on_probe_frame()` calls only those, so a monitor frame
+is decoded once end to end — the byte entry points are wrappers kept
+for tests and fuzzing. The per-file Frame Control decoders in
+`fragattack.c`, `pm_forge.c`, `queue_evict.c`, `deauth_snoop.c`,
+`assoc_track.c`, `action_snoop.c`, `beacon_snoop.c`, `ctrl_frames.c`
+and `eapol_log.c` are gone. View gains `proto`, `dot11_frame_depad()`,
+`dot11_frame_tid/amsdu/ccmp_pn()` and a test-only decode counter. No
+behaviour change: the suite and `make replay-check` are unchanged.
+Page: [[architecture]] (802.11 frame view).
+
+## 2026-10-19 — #129: Multi-Link Element Presence Bitmap read per 802.11be
+
+`mle_parse()` read Multi-Link Control bit 4 as "MLD MAC Address
+Present" and refused a Basic MLE with it clear. In the Basic variant
+bit 4 is **Link ID Info Present** and the MLD MAC is unconditional, so
+every client (non-AP) MLD in a (Re)Association Request was dropped.
+Verified against hostapd `ieee802_11_defs.h` and Wireshark
+`packet-ieee80211.c` (the IEEE 802.11be-2024 text itself was not read).
+Updated [[jsonl-schema]] (`wifi_mld` semantics: client MLDs now
+appear) and [[mac-randomisation]] (MLD bullet).
