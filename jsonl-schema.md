@@ -7,9 +7,9 @@ same encoding, line-delimited by `\n`. This page is the contract
 downstream consumers (SIEMs, the planned iOS dashboard, ad-hoc
 scripts) code against.
 
-**Sources**: `src/jsonl.c`, `src/data_socket.c`, `src/sensor_health.c`.
+**Sources**: `src/jsonl.c`, `src/netstr.c`, `src/data_socket.c`, `src/sensor_health.c`.
 
-**Last updated**: 2026-10-18.
+**Last updated**: 2026-10-19 (#138: string fields are always valid UTF-8).
 
 ---
 
@@ -144,9 +144,25 @@ Every record has:
 | `type` | string | record class (`dns`, `tls`, `quic`, `http`, `ntp`, `icmp`, `alert`, and the `alert.create` / `alert.update` / `alert.escalate` / `alert.resolve` lifecycle family added in #98) |
 | `ts`   | int    | Unix timestamp in seconds. Per-record meaning: observation time for protocol logs, last-evaluated time for alerts, transition time for alert lifecycle events |
 
-String fields are JSON-escaped per RFC 8259: `"`, `\`, control bytes
-under 0x20, plus the `\n` / `\r` / `\t` shorthand. Bytes ≥ 0x80 pass
-through as UTF-8.
+String fields are JSON-escaped per RFC 8259 and are **always valid
+UTF-8** (#138). The writer decodes each value as UTF-8 (RFC 3629) and:
+
+- escapes `"` and `\`, and uses the `\n` / `\r` / `\t` shorthand;
+- writes every other code point below U+0020 as `\u00XX`;
+- writes DEL and the C1 range, U+007F..U+009F, as `\u007f`..`\u009f` —
+  legal raw in JSON, but U+009B is CSI to a terminal tailing the log;
+- writes U+2028 / U+2029 as `\u2028` / `\u2029` (JavaScript line ends);
+- replaces each octet that does not start a well-formed UTF-8 sequence
+  with `\ufffd`.
+
+A value that was valid UTF-8 parses to exactly the same string as
+before; only input that was not valid UTF-8 changes, and that input used
+to make the whole line invalid JSON text. Name-class fields (`ssid`,
+`qname`, SNI `host`, HTTP `host` / `user_agent`, DHCP `hostname`, NBNS
+and mDNS names) additionally have C0 and DEL mapped to `?` when they
+are stored, so such a byte never reaches the log at all; octets above
+0x7f in an SSID are kept as received and appear here as `\ufffd` when
+they are not UTF-8.
 
 ## Record types
 
@@ -304,7 +320,7 @@ impersonation is an over-the-air behaviour, so RF can evidence it.
 Wired attachment is not decidable from RF at all — a Pineapple on an
 LTE uplink and a rogue bridged onto the access VLAN emit
 indistinguishable beacons — so it gets its own field, and no rule in
-`src/alerts.c` can set it. The only writer is a correlator registered
+`src/alerts/` can set it. The only writer is a correlator registered
 through `src/wired_attach.h` (a switch CAM reader, a controller export,
 a DHCP correlator), and nothing in-tree registers one yet.
 
@@ -527,7 +543,7 @@ sees for a given `(src, dst, proto)` tuple.
 | `ssid`               | string | shared SSID |
 | `real_bssid`         | string | when `attributed` is 1, the legit AP's BSSID (lowercase hex); when 0, simply the lower of the two BSSIDs |
 | `twin_bssid`         | string | when `attributed` is 1, the suspected-rogue AP's BSSID; when 0, simply the higher of the two — **not an accusation** |
-| `enc`                | string | shared encryption mode (`WPA2`, `WPA3`, …) |
+| `enc`                | string | shared encryption mode (`WPA2`, `WPA3`, …); SAE-EXT-KEY BSSes read `WPA3` since #128 (see the `beacon` row) |
 | `real_rssi`          | int    | last observed signal of the real AP (dBm; 0 = unseen) |
 | `twin_rssi`          | int    | last observed signal of the twin AP |
 | `rssi_swing_dbm`     | int    | max RSSI swing on the twin in last 60 s (0 = unseen) |
@@ -598,11 +614,11 @@ pattern as they are converted.
 | `iface`              | `name`            | `rx_bytes`, `tx_bytes`, `rx_packets`, `tx_packets`, `rx_errors`, `rx_drops`, `tx_errors`, `tx_drops`, `rx_rate`, `tx_rate`, `mtu`, `speed_mbps` |
 | `arp`                | `mac`+`ip`        | `mac`, `ip`, `iface` |
 | `dhcp_lease`         | `ip`              | `ip`, `hostname`, `expire` (epoch; 0 = unknown) |
-| `wifi_ap`            | `bssid`           | `ssid`, `bssid`, `signal_dbm`, `channel`, `enc`, `status` |
+| `wifi_ap`            | `bssid`           | `ssid`, `bssid`, `signal_dbm`, `channel`, `enc` (**semantics corrected, #128** — see the `beacon` row), `status` |
 | `wifi_sta`           | `mac`             | `mac`, `signal_dbm`, `tx_rate_kbps`, `rx_rate_kbps`, `connected_secs`, `inactive_ms`, `tx_bytes`, `rx_bytes` |
 | `top_host`           | `ip`              | `ip`, `hostname`, `owner`, `first_seen`, `last_seen`, `conn_count`, `rx_rate`, `tx_rate`, `rx_bytes`, `tx_bytes` |
 | `device`             | `mac`             | `mac`, `ip`, `hostname`, `vendor`, `last_ssid`, `is_ap`, `signal_dbm`, `probe_count`, `sources` (bitmask of `DEV_SRC_*`), `last_seen` |
-| `beacon`             | `bssid`           | `ssid`, `bssid`, `signal_dbm`, `channel`, `enc`, `beacon_ms`, `pairwise`, `group`, `akm`, `mfp` (0/1/2), `vendor`, `has_wps`, `wps_state`, `wps_locked`, `wps_config_methods` + `wps_device_pwd_id` (additive, #82 — raw WPS IE attributes 0x1008/0x1012; `0` means not observed for both, `0x0004` on the latter means an active Push-Button session right now; live, not sticky — reflects only the most recent beacon; not persisted to `--db`; see `docs/views/beacons.md`), `phy` (**semantics corrected, #127**: Wi-Fi 7 = Element ID Extension 106, 107 (Multi-Link) or 108; before #127 one classifier read ext 81 as Multi-Link and ignored 106/107, so a log from before this fix can under-report Wi-Fi 7 and may label an ext-81-only device Wi-Fi 7), `revealed`, `last_seen`, `frame_count`, `fp_flags` (`AP_FP_FLAG_*` bitset), `vendor_ies_hash`, `ie_order_hash` + `ie_order_count` (additive, #77 — FNV-1a over beacon element identity in order, bodies excluded, transient CSA/Quiet elements skipped; `0` = not decoded; see `docs/views/beacons.md`), `rssi_min_60s`, `rssi_max_60s`, `ssid_history[]`, `neighbors[{bssid, channel, phy_type}]`, `fuzz_ie_overruns`/`fuzz_oversize_ssid`/`fuzz_truncated_rsn` (malformed-IE counters, emitted only when non-zero — feed the `MGMT_FUZZ` alert; **semantics corrected, #122/#123**: on a driver that delivers the FCS, radiotap FLAGS 0x10, the 4-octet trailer used to be walked as an element and `fuzz_ie_overruns` climbed on every healthy beacon — and `ie_order_hash` read `0` there, because an overrun suppresses it. The trailer is now stripped before parsing; no field changed, but a log from before this fix on such a driver over-counts `fuzz_ie_overruns` and under-reports `ie_order_hash`), `downgrade_flags` (`WPA_DG_*` bits — the weaker lanes this AP advertises beside its primary one, #62), `akm_bits` (00-0F-AC suite-type bitmap; the `akm` string above caps at three entries and cannot answer "PSK and SAE both?"), `operating_width` (MHz — 20/40/80/160/320, or 8080 for non-contiguous 80+80; **0 means not decoded**, which is not the same as 20, #66), `primary_channel` + `channel_source` (1=DS-Param 2=HT-Oper 3=HE-6GHz 4=EHT-Oper — much 6 GHz gear omits DS Param entirely, so this says where the number came from), `secondary_offset` (HT convention: 0 none, 1 above, 3 below), `wps_manufacturer`/`wps_model_name`/`wps_model_number`/`wps_serial` (additive, #77 — WPS IE vendor-string attributes when the beacon leaks them, `""` when absent. **Filtered to printable ASCII (0x20..0x7e) at the parse boundary**: every byte of these attributes is chosen by whoever is transmitting, and WFA WPS 2.0 §12 defines all four as ASCII strings, so anything outside that range is dropped and the logged value can be shorter than what was on the air — a consumer comparing two logs for a serial number is comparing the filtered form. `""` therefore also means a present attribute carried no printable byte at all. The field is guaranteed ASCII, which `json_escape` alone would not give: it escapes every byte below 0x20 but passes bytes >= 0x80 through, so an unfiltered high byte would have emitted a JSON string that is not valid UTF-8. Not persisted to `--db`, see `docs/views/beacons.md`), `tbtt_jitter_us` + `tbtt_jitter_samples` + `tbtt_jitter_resets` (additive, #77 — standard deviation in µs of the residual between the observed TSF delta and the nearest whole multiple of the beacon interval, i.e. the AP's own medium-access deferral measured on the AP's clock; `0` µs with `0` samples means not enough beacons, not a perfectly-scheduled AP, so read the pair together; `resets` counts baselines discarded on a TSF that ran backwards, a changed beacon interval, or a gap past `BEACON_AGE_SECS`; monitor-mode only, no threshold or verdict attached, not persisted to `--db`, see `docs/views/beacons.md`) |
+| `beacon`             | `bssid`           | `ssid`, `bssid`, `signal_dbm`, `channel`, `enc` (**semantics corrected, #128**: `WPA3` whenever the RSNE offers any SAE-family AKM — 8 SAE, 9 FT-SAE, 24 SAE-EXT-KEY, 25 FT-SAE-EXT-KEY — the same family `akm_bits` and the `akm` label already used. Before #128 only 8/9 set `WPA3`, so a BSS offering SAE-EXT-KEY alone logged `enc:"WPA2"` beside an SAE `akm_bits`; a log from before this fix under-reports WPA3 for such BSSes, and `WPA_DOWNGRADE`/evil-twin rules that rank on `enc` now rank them as WPA3. An RSNE with a Version other than 1 still logs `WPA2` but decodes no suites), `beacon_ms`, `pairwise`, `group`, `akm`, `mfp` (0/1/2), `vendor`, `has_wps`, `wps_state`, `wps_locked`, `wps_config_methods` + `wps_device_pwd_id` (additive, #82 — raw WPS IE attributes 0x1008/0x1012; `0` means not observed for both, `0x0004` on the latter means an active Push-Button session right now; live, not sticky — reflects only the most recent beacon; not persisted to `--db`; see `docs/views/beacons.md`), `phy` (**semantics corrected, #127**: Wi-Fi 7 = Element ID Extension 106, 107 (Multi-Link) or 108; before #127 one classifier read ext 81 as Multi-Link and ignored 106/107, so a log from before this fix can under-report Wi-Fi 7 and may label an ext-81-only device Wi-Fi 7), `revealed`, `last_seen`, `frame_count`, `fp_flags` (`AP_FP_FLAG_*` bitset), `vendor_ies_hash`, `ie_order_hash` + `ie_order_count` (additive, #77 — FNV-1a over beacon element identity in order, bodies excluded, transient CSA/Quiet elements skipped; `0` = not decoded; see `docs/views/beacons.md`), `rssi_min_60s`, `rssi_max_60s`, `ssid_history[]`, `neighbors[{bssid, channel, phy_type}]`, `fuzz_ie_overruns`/`fuzz_oversize_ssid`/`fuzz_truncated_rsn` (malformed-IE counters, emitted only when non-zero — feed the `MGMT_FUZZ` alert; `fuzz_truncated_rsn` also counts an RSNE whose Pairwise/AKM/PMKID count or a fixed field runs past the element since #128, where before only an RSNE under 8 octets counted; **semantics corrected, #122/#123**: on a driver that delivers the FCS, radiotap FLAGS 0x10, the 4-octet trailer used to be walked as an element and `fuzz_ie_overruns` climbed on every healthy beacon — and `ie_order_hash` read `0` there, because an overrun suppresses it. The trailer is now stripped before parsing; no field changed, but a log from before this fix on such a driver over-counts `fuzz_ie_overruns` and under-reports `ie_order_hash`), `downgrade_flags` (`WPA_DG_*` bits — the weaker lanes this AP advertises beside its primary one, #62), `akm_bits` (00-0F-AC suite-type bitmap; the `akm` string above caps at three entries and cannot answer "PSK and SAE both?"), `operating_width` (MHz — 20/40/80/160/320, or 8080 for non-contiguous 80+80; **0 means not decoded**, which is not the same as 20, #66), `primary_channel` + `channel_source` (1=DS-Param 2=HT-Oper 3=HE-6GHz 4=EHT-Oper — much 6 GHz gear omits DS Param entirely, so this says where the number came from), `secondary_offset` (HT convention: 0 none, 1 above, 3 below), `wps_manufacturer`/`wps_model_name`/`wps_model_number`/`wps_serial` (additive, #77 — WPS IE vendor-string attributes when the beacon leaks them, `""` when absent. **Filtered to printable ASCII (0x20..0x7e) at the parse boundary**: every byte of these attributes is chosen by whoever is transmitting, and WFA WPS 2.0 §12 defines all four as ASCII strings, so anything outside that range is dropped and the logged value can be shorter than what was on the air — a consumer comparing two logs for a serial number is comparing the filtered form. `""` therefore also means a present attribute carried no printable byte at all. The field is guaranteed ASCII — stricter than the valid-UTF-8 floor every string field has had since #138. Not persisted to `--db`, see `docs/views/beacons.md`), `tbtt_jitter_us` + `tbtt_jitter_samples` + `tbtt_jitter_resets` (additive, #77 — standard deviation in µs of the residual between the observed TSF delta and the nearest whole multiple of the beacon interval, i.e. the AP's own medium-access deferral measured on the AP's clock; `0` µs with `0` samples means not enough beacons, not a perfectly-scheduled AP, so read the pair together; `resets` counts baselines discarded on a TSF that ran backwards, a changed beacon interval, or a gap past `BEACON_AGE_SECS`; monitor-mode only, no threshold or verdict attached, not persisted to `--db`, see `docs/views/beacons.md`) |
 | `deauth`             | `bssid`+`src`+`dst`+`subtype` | `src`, `dst`, `bssid`, `reason`, `subtype`, `first_seen`, `last_seen`, `count`, `flood`, plus (additive, #88) `reason_valid` (**`reason` is meaningless when 0** — a PMF-protected body is ciphertext, a truncated one has no field), `retries` / `protected` / `truncated` (subsets of `count`; retries are Retry-bit repeats of the previous sequence number and do not count toward a flood), `flood_last` (epoch the 5-frames-in-5-s window threshold was last met; 0 = never). `flood` is *current* and decays 10 s after `flood_last`. The identity was documented as `bssid`+`dst` but rows were keyed `(src, dst)` with the BSSID overwritten; since #88 it is the four fields shown. `src` is the claimed transmitter — spoofable. The alert-driving `(BSSID, victim)` aggregate is not a JSONL record; it surfaces through the `DEAUTH_FLOOD` alert |
 | `probe_client`       | `mac`             | `mac`, `ssid`, `signal_dbm`, `channel`, `first_seen`, `last_seen`, `frame_count` (lifetime, not a rate), plus (additive, #88) `flood` (decays), `flood_last` (epoch; 0 = never), `burst_frames` + `burst_span_ms` (the requests that met the 30-in-5-s threshold and the time between the first and last of them) |
 | `pnl_client`         | `mac`             | `mac`, `mac_random`, `probe_count`, `os_fp`, `phy` (**semantics corrected, #127**: Wi-Fi 7 = Element ID Extension 106, 107 (Multi-Link) or 108; before #127 one classifier read ext 81 as Multi-Link and ignored 106/107, so a log from before this fix can under-report Wi-Fi 7 and may label an ext-81-only device Wi-Fi 7), `phy_confirmed` (1 = the tier was corroborated by an association request rather than inferred from probes, #60), `first_seen`, `last_seen`, `ssids[]` |
@@ -657,8 +673,8 @@ does not know the type ignores it, as it would any other.
 
 | Field | Meaning |
 |-------|---------|
-| `capture_iface` | device the IP data-stream handle is bound to (`any`, or a fallback device name); `""` = capture never opened |
-| `monitor_iface` | the 802.11 monitor radio; `""` = none found |
+| `capture_iface` | device the IP data-stream handle is bound to (`any`, or a fallback device name); `""` = capture never opened; `replay` = an Ethernet/Linux-cooked `--replay` file is the source (#119) |
+| `monitor_iface` | the 802.11 monitor radio; `""` = none found; `replay` = a radiotap `--replay` file is the source (#119) |
 | `monitor_err` | last monitor open/retarget error, `""` = none |
 | `chan_requested` | channel `--hop` last asked the radio for; `0` = the hopper has never ticked |
 | `chan_confirmed` | channel the platform last **acknowledged** — where the radio actually is |
@@ -691,7 +707,7 @@ does not know the type ignores it, as it would any other.
 | `socket_peer_refused` | lifetime count of data-socket connections closed at accept because their peer already held `socket.max_per_peer` of the 16 client slots (#135). A peer is a uid on `unix:`, an address on `tcp:`, or the one shared bucket for anything the kernel cannot identify. Climbing means one party is trying to take more than its share — a consumer that reconnects without closing, or a local account crowding the listener. `0` when no `--data-socket` is configured. Appended after `tuned`; **additive** |
 | `socket_clients` | data-socket clients connected right now, `0..16`; `0` when no `--data-socket` is configured (#135). Read together with the field above: refusals with `socket_clients` well under 16 is one peer at its cap, not a full listener. Enters the change-only signature as itself (it moves only on connect/disconnect); `socket_peer_refused` enters as a none/some band so a refusal loop cannot turn this record into a per-tick firehose — the running count rides the 300 s heartbeat |
 | `parse_faults` | lifetime count of parse faults across every kind below (#126) — malformed input reaching sloth's parsers. Appended after `socket_clients`; **additive**. A sibling of `evictions`, never part of it: `evictions` stays the exact sum of the `evict_*` breakout |
-| `parse_fault_radiotap_bad`, `parse_fault_dot11_runt`, `parse_fault_ie_overrun`, `parse_fault_rsn_malformed`, `parse_fault_mle_malformed`, `parse_fault_ip_truncated`, `parse_fault_ip_fragment`, `parse_fault_dns_name_bad`, `parse_fault_tls_malformed` | the same total broken out per kind, in `sh_parse_fault_t` order. **Not in the change-only signature**: under a beacon flood or an `mdk4` mode-m run these climb on every frame, so they ride the heartbeat and any other transition's line. Some kinds are reserved and not yet measured — see *Parse faults* below before reading a 0 |
+| `parse_fault_radiotap_bad`, `parse_fault_dot11_runt`, `parse_fault_ie_overrun`, `parse_fault_rsn_malformed`, `parse_fault_mle_malformed`, `parse_fault_ip_truncated`, `parse_fault_ip_fragment`, `parse_fault_dns_name_bad`, `parse_fault_tls_malformed`, `parse_fault_frame_edge` | the same total broken out per kind, in `sh_parse_fault_t` order. **Not in the change-only signature**: under a beacon flood or an `mdk4` mode-m run these climb on every frame, so they ride the heartbeat and any other transition's line. Some kinds are reserved and not yet measured — see *Parse faults* below before reading a 0 |
 | `rss_kb`, `rss_hwm_kb` | this process's resident set and its lifetime peak, kB, from `VmRSS` / `VmHWM` in `/proc/self/status` (#121). Appended after the parse-fault breakout; **additive**. The pair that would have shown the 7.7 GB growth on the production sensor while it was happening rather than from systemd's accounting at stop |
 | `sqlite_mem_kb`, `sqlite_mem_hwm_kb` | bytes SQLite's own allocator holds now and at its peak (`sqlite3_memory_used()` / `sqlite3_memory_highwater(0)`), kB. `-1` in a `WITH_SQLITE=0` build. Grows with page cache and prepared statements, not with the alerts DB **file** — a growing DB is a disk question, not this one |
 | `malloc_kb` | bytes glibc's allocator has handed out and not had back — `mallinfo2()` `uordblks + hblkhd`, kB. `-1` on a libc without `mallinfo2()` (glibc < 2.33, musl). `rss_kb` well above this is freed-but-retained arena memory (fragmentation); the two climbing together is a live allocation that is never freed |
@@ -747,7 +763,7 @@ them reads `-1` for "not measured", never `0`.
 it could never be the change worth a line.
 
 ```json
-{"type":"sensor_health","ts":1700000000,"capture_iface":"any","monitor_iface":"alfa0","monitor_err":"","chan_requested":11,"chan_confirmed":6,"chan_confirmed_ok":0,"chan_retune_failures":2,"hop_channels":3,"hop_visits":41,"hop_frames":9022,"hop_silent_channels":0,"hop_cur_visits":14,"hop_cur_frames":311,"hop_dwell_planned_ms":250,"hop_dwell_measured_ms":1000,"hop_dwell_last_planned_ms":250,"hop_dwell_last_measured_ms":1000,"hop_dwell_worst_overshoot_ms":750,"hop_dwells_completed":40,"capture_open":1,"capture_running":1,"capture_exit":"none","capture_exit_detail":"","capture_stats_valid":1,"capture_recv":184320,"capture_drop":12,"capture_ifdrop":0,"capture_recv_delta":903,"capture_drop_delta":4,"capture_ifdrop_delta":0,"monitor_open":1,"monitor_running":0,"monitor_exit":"iface_gone","monitor_exit_detail":"The interface went down","monitor_stats_valid":1,"monitor_recv":51201,"monitor_drop":0,"monitor_ifdrop":3,"monitor_recv_delta":0,"monitor_drop_delta":0,"monitor_ifdrop_delta":0,"evictions":917,"evict_alert":1,"evict_top_host":0,"evict_pnl_client":0,"evict_pnl_ssid":4,"evict_dhcp_event":0,"evict_eap_session":0,"evict_device":0,"evict_beacon_ap":0,"evict_seqnum_client":0,"evict_assoc_pair":0,"evict_assoc_req":0,"evict_wps_session":0,"evict_evidence_frame":0,"evict_probe_client":0,"evict_pm_forge":0,"evict_queue_evict":0,"evict_dns_log":912,"evict_tls_log":0,"evict_quic_log":0,"evict_http_log":0,"evict_ntp_log":0,"evict_icmp_log":0,"evict_rf_channel":0,"evict_http_flow":0,"evict_pcap_cooldown":0,"evict_bgp_session":0,"evict_ldap_event":0,"evict_kerb_event":0,"evict_smb_session":0,"evict_ssh_flow":0,"evict_rdp_flow":0,"evict_snmp_flow":0,"evict_mqtt_flow":0,"evict_mdns_service":0,"evict_nbns_name":0,"evict_arp_hist":0,"storage_failures":0,"storage_jsonl_failures":0,"storage_pcap_failures":0,"storage_eapol_failures":0,"pcap_dir_free_mb":273408,"pcap_dir_free_inodes":13138050,"scope":"degraded","scope_not_enforced":1,"scope_requested":1,"scope_enforced":0,"scope_generation":1,"scope_dropped":37,"tuned_count":1,"tuned":"ssh.brute_force=25","socket_peer_refused":0,"socket_clients":1,"parse_faults":5,"parse_fault_radiotap_bad":3,"parse_fault_dot11_runt":2,"parse_fault_ie_overrun":0,"parse_fault_rsn_malformed":0,"parse_fault_mle_malformed":0,"parse_fault_ip_truncated":0,"parse_fault_ip_fragment":0,"parse_fault_dns_name_bad":0,"parse_fault_tls_malformed":0,"rss_kb":48580,"rss_hwm_kb":49124,"sqlite_mem_kb":1310,"sqlite_mem_hwm_kb":1702,"malloc_kb":2911,"fd_count":16,"resolver_calls":0,"libs":"pcap: libpcap version 1.10.6 (with TPACKET_V3); sqlite: 3.53.4"}
+{"type":"sensor_health","ts":1700000000,"capture_iface":"any","monitor_iface":"alfa0","monitor_err":"","chan_requested":11,"chan_confirmed":6,"chan_confirmed_ok":0,"chan_retune_failures":2,"hop_channels":3,"hop_visits":41,"hop_frames":9022,"hop_silent_channels":0,"hop_cur_visits":14,"hop_cur_frames":311,"hop_dwell_planned_ms":250,"hop_dwell_measured_ms":1000,"hop_dwell_last_planned_ms":250,"hop_dwell_last_measured_ms":1000,"hop_dwell_worst_overshoot_ms":750,"hop_dwells_completed":40,"capture_open":1,"capture_running":1,"capture_exit":"none","capture_exit_detail":"","capture_stats_valid":1,"capture_recv":184320,"capture_drop":12,"capture_ifdrop":0,"capture_recv_delta":903,"capture_drop_delta":4,"capture_ifdrop_delta":0,"monitor_open":1,"monitor_running":0,"monitor_exit":"iface_gone","monitor_exit_detail":"The interface went down","monitor_stats_valid":1,"monitor_recv":51201,"monitor_drop":0,"monitor_ifdrop":3,"monitor_recv_delta":0,"monitor_drop_delta":0,"monitor_ifdrop_delta":0,"evictions":917,"evict_alert":1,"evict_top_host":0,"evict_pnl_client":0,"evict_pnl_ssid":4,"evict_dhcp_event":0,"evict_eap_session":0,"evict_device":0,"evict_beacon_ap":0,"evict_seqnum_client":0,"evict_assoc_pair":0,"evict_assoc_req":0,"evict_wps_session":0,"evict_evidence_frame":0,"evict_probe_client":0,"evict_pm_forge":0,"evict_queue_evict":0,"evict_dns_log":912,"evict_tls_log":0,"evict_quic_log":0,"evict_http_log":0,"evict_ntp_log":0,"evict_icmp_log":0,"evict_rf_channel":0,"evict_http_flow":0,"evict_pcap_cooldown":0,"evict_bgp_session":0,"evict_ldap_event":0,"evict_kerb_event":0,"evict_smb_session":0,"evict_ssh_flow":0,"evict_rdp_flow":0,"evict_snmp_flow":0,"evict_mqtt_flow":0,"evict_mdns_service":0,"evict_nbns_name":0,"evict_arp_hist":0,"storage_failures":0,"storage_jsonl_failures":0,"storage_pcap_failures":0,"storage_eapol_failures":0,"pcap_dir_free_mb":273408,"pcap_dir_free_inodes":13138050,"scope":"degraded","scope_not_enforced":1,"scope_requested":1,"scope_enforced":0,"scope_generation":1,"scope_dropped":37,"tuned_count":1,"tuned":"ssh.brute_force=25","socket_peer_refused":0,"socket_clients":1,"parse_faults":5,"parse_fault_radiotap_bad":3,"parse_fault_dot11_runt":2,"parse_fault_ie_overrun":0,"parse_fault_rsn_malformed":0,"parse_fault_mle_malformed":0,"parse_fault_ip_truncated":0,"parse_fault_ip_fragment":0,"parse_fault_dns_name_bad":0,"parse_fault_tls_malformed":0,"parse_fault_frame_edge":0,"rss_kb":48580,"rss_hwm_kb":49124,"sqlite_mem_kb":1310,"sqlite_mem_hwm_kb":1702,"malloc_kb":2911,"fd_count":16,"resolver_calls":0,"libs":"pcap: libpcap version 1.10.6 (with TPACKET_V3); sqlite: 3.53.4"}
 ```
 
 **Capture scope (#85).** The `scope*` fields were appended later; every
@@ -847,9 +863,9 @@ end, and most of them stopped silently. They share one iterator (every walk #126
 this tally. The kinds, and this is the whole parse-fault set:
 `radiotap_bad`, `dot11_runt`, `ie_overrun`, `rsn_malformed`,
 `mle_malformed`, `ip_truncated`, `ip_fragment`, `dns_name_bad`,
-`tls_malformed`. Measured in this build: `radiotap_bad`, `dot11_runt`, `ie_overrun`, `mle_malformed`. The others are reserved by
+`tls_malformed`, `frame_edge`. Measured in this build: `radiotap_bad`, `dot11_runt`, `ie_overrun`, `rsn_malformed`, `mle_malformed`, `frame_edge`. The others are reserved by
 the issue that introduced the tally and are wired by the slices that
-rewrite those parsers (#128 RSN, #131 DNS/TLS, #132 IP); until then
+rewrite those parsers (#131 DNS/TLS, #132 IP); until then
 their field is emitted and reads 0 because nothing measures it, not
 because nothing failed. The test
 `tests/test_sensor_health.c :: test_schema_doc_lists_every_parse_fault_kind`
@@ -889,6 +905,17 @@ holds both lists to the build.
   not in a beacon's per-BSSID `fuzz_ie_overruns`, which keeps its
   pre-#126 meaning (an element whose length runs off the end) so that
   `MGMT_FUZZ` scores do not move.
+- `rsn_malformed` — an RSN element (§9.4.2.24) in a beacon, an
+  association request or a managed-mode scan result had a field
+  cut off: a Pairwise, AKM or PMKID count that claims more suites than
+  the element holds, or an element that ends part-way through a fixed
+  field. Decoding keeps the suites before the cut. The same event moves
+  that BSSID's `fuzz_truncated_rsn` (#128), so it now reaches
+  `MGMT_FUZZ` too; the element itself still tiles its list, so this
+  does not count in `ie_overrun`. RSNEs inside a Multi-Link per-STA
+  profile are not counted: that reader assumes a fixed prefix that an
+  association request does not carry, so a cut there is often the
+  prefix and not the frame.
 - `mle_malformed` — a Multi-Link element (beacon or association
   request) broke one of its three bounds rules: a Common Info Length
   too small or past the element, a subelement chain that does not tile
@@ -896,6 +923,21 @@ holds both lists to the build.
   CVE-2026-58374 that `MLE_*` alerts already report per MLD. One count
   per element however many rules it broke. A subelement overrun counts
   here and not in `ie_overrun`.
+- `frame_edge` (#141) — a libpcap record header refused at the pcap
+  edge, before any byte of the frame is read, by
+  `src/capture/frame_edge.c :: frame_view_init()`: a capture length of
+  0, above sloth's 65535-octet snaplen, or above the record's own wire
+  length (a header claiming more was copied than existed), or a
+  timestamp whose microseconds are outside 0–999999. Both capture
+  callbacks count here — the IP stream's `on_packet()` and the monitor
+  stream's `on_probe_frame()` — so it is the one kind not tied to a
+  single stream. A live kernel does not produce these; a non-zero
+  count means a malformed savefile replay or a libpcap behaving
+  outside its documented limits, and either is worth knowing before
+  trusting the frames that did pass. The radiotap header and the
+  802.11 minimum behind it are decided by the same module's
+  `frame_view_radiotap()` and still count as `radiotap_bad` /
+  `dot11_runt`.
 
 What is counted is a parser **walk** that hit the fault, not a frame:
 an association request's elements are walked by more than one parser,
@@ -979,6 +1021,17 @@ signature / syslog MSGID), and it does not count towards `seq` itself.
   stored. If that matters for your pipeline, say so on #77 — the
   alternative is a second field carrying the unfiltered bytes
   base64-encoded, which nobody has asked for.
+- **Informational, 2026-10-19 (#138): not a break.** `json_escape`
+  now always emits valid UTF-8 (see *Common envelope*). Every value
+  that parsed before parses to the same string; what changed is the
+  input that used to produce invalid JSON text — an invalid octet is
+  now `\ufffd`, and DEL / C1 / U+2028 / U+2029 are `\u`-escaped rather
+  than raw. A consumer that stored the raw octets of a non-UTF-8 SSID
+  from the log was storing bytes a strict parser rejected; the
+  terminal views keep the SSID's octets, and an additive `ssid_hex`
+  field carrying them is available on request (not shipped). Separately,
+  C0 and DEL in name-class fields are now `?` from ingest, so a
+  `qname` that once logged as `"a\u001bb"` now logs as `"a?b"`.
 - New record types may appear; consumers should ignore unknown
   `type` values gracefully.
 - New optional fields may appear on existing records; consumers

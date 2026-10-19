@@ -3617,3 +3617,84 @@ gains an `sbom` job (`anchore/sbom-action` v0.24.3 by full digest), and
 `SHA256SUMS` on `v*` tags (`actions/attest-build-provenance` v4.2.2 by
 full digest). Tag signing remains manual. [[release-checklist]],
 [[threat-model]].
+
+## 2026-10-19 — `src/alerts.c` split by domain behind an ordered rule table (#118)
+
+The 5,370-line `src/alerts.c` is now `src/alerts/`: `engine.c` (the
+incident ring, `fire()` and its variants, eviction, side table, taint
+tracker, snapshot, pcap export, `alerts_update()`), `rules_table.c`
+(the rule order and nothing else), and five rule files — `rules_wired.c`
+(25 rules), `rules_wifi_mgmt.c` (21), `rules_twin.c` (12),
+`rules_enterprise.c` (5), `rules_mle.c` (5). `alerts_update()`'s
+hand-written sequence of 68 calls became a loop over
+`g_alert_rules[]`, copied verbatim; rule bodies moved unchanged.
+`src/alerts.h` did not change. New `tests/test_alert_rules.c` holds the
+table to the rule definitions (every rule run exactly once) and pins
+the order dependencies by name: `rule_deauth_flood` and
+`rule_evil_twin` before `rule_evil_twin_attack_chain`, and
+`wifi_downgrade_update()` before the loop. `make mutate` defaults to
+the engine and the five rule files. Not moved, because this slice could
+not edit them: `.github/scripts/mutate-equivalents.txt` and
+`docs_drift.py` / `docs-drift.yml` still name `src/alerts.c`, and so
+does `agents/AGENTS.md`'s "How to add an alert rule". Pages:
+[[alerts]], [[mutation-testing]], [[architecture]], [[threat-intel]],
+[[jsonl-schema]], [[where-exploits-happen]], [[btm-abuse]].
+
+## 2026-10-19 — RSN element parsed once; SAE-EXT-KEY is WPA3 (#128)
+
+`src/rsn_ie.c` is the one RSNE (§9.4.2.24) parser: every field
+including PMKIDs and the Group Management Cipher, a Version check, and
+`truncated` set when a declared count or a fixed field runs past the
+element (the suites that fit are kept). `beacon_parse_ies()` and mle.c's
+per-STA-profile reader both use it; mle.c's private cipher-rank table is
+gone. **Contract change**: `enc` on `beacon`, `wifi_ap` and
+`twin_episode` is now `WPA3` for a BSS offering only SAE-EXT-KEY (AKM
+24/25), which logged `WPA2` before — the label now uses the same
+`RSN_AKM_FAMILY_SAE` predicate as `akm_bits`. The reserved
+`parse_fault_rsn_malformed` is wired, and `fuzz_truncated_rsn` also
+counts an overrunning count. Pages: [[jsonl-schema]]; per-view doc
+`docs/views/beacons.md`.
+
+## 2026-10-19 — Pcap-edge input gate (#141)
+
+New `src/capture/frame_edge.{c,h}`: `frame_view_init()` is the first
+call in both `on_packet()` and `on_probe_frame()` and refuses a record
+whose caplen is 0, above 65535, or above its own origlen, or whose
+`ts_usec` is outside 0–999999; the callbacks read the resulting
+`frame_view_t`, never `hdr`. `frame_view_radiotap()` is the one radiotap
+gate (verdict, FCS strip, 10-octet 802.11 minimum) for both radio entry
+points — #123 had already made `probe.c` honour `radiotap_parse()`'s
+return; this removes the second copy of the rule in `capture.c`.
+Refusals land in the #126 parse-fault tally as a new appended kind,
+`frame_edge` (`sensor_health.parse_fault_frame_edge`, additive). Tests:
+`tests/test_frame_edge.c`, three capture-path cases, and
+`tests/fuzz/fuzz_frame_edge.c`. The IPv4 Total Length clamp the issue
+also named is #132's. Pages: [[architecture]], [[jsonl-schema]].
+
+## 2026-10-19 — one render/export sanitisation choke point (#138)
+
+`src/netstr.{c,h}`: `display_sanitize()` (UTF-8 aware; invalid octet,
+C0 except `\n`, DEL, C1 and the bidi controls → `?`) runs on every
+string `TPRINT` (now `tui_printf()`), `t_puts`/`t_putn` and the views'
+former direct `printw`/`addstr` emit, in both backends.
+`netstr_copy()` (C0/DEL → `?`, high octets kept) is the ingest copy for
+name-class fields — the SSID once, in `dot11_ie_ssid_copy()`, plus
+qname, NBNS, DHCP hostname, SNI, QUIC host, HTTP Host/UA and mDNS
+names. `json_escape()` output is always valid UTF-8 (`�` for an
+invalid octet; DEL, C1, U+2028/9 `\u`-escaped) — informational, not a
+break: every value that parsed before parses the same. CEF and syslog
+map C0/DEL/C1 to a space. Pages: [[jsonl-schema]] (common envelope,
+versioning note), [[threat-model]] (TB-5 closed, residual stated).
+
+## 2026-10-19 — #119: `--replay` / `--ticks` and the `replay-check` gate
+
+The remaining half of #119 (owner ruling 2026-10-15). New flags
+`--replay FILE[,FILE]` and `--ticks N`; `make replay-check` runs the
+shipped `sloth` on savefiles that `tests/replay/gen_replay.c` builds at
+run time from `tests/frame_build.h` arrays, normalises the JSONL and
+diffs it against the committed `tests/replay/golden.jsonl`. CI gains a
+`replay` job and a sanitized replay step in `sanitize`; `mutate.py`
+gains `--target {test,replay-check,all}`. Created [[replay-integration]]
+(linked from [[index]]); updated [[cli-reference]] (Replay group, exit
+code 1, build targets), [[jsonl-schema]] (`capture_iface` /
+`monitor_iface` = `replay`), [[mutation-testing]] (`--target`).

@@ -67,6 +67,7 @@
 **Factory infrastructure**
 
 - [[mutation-testing]]
+- [[replay-integration]]
 - [[docs-drift-judge]]
 
 **Reference**
