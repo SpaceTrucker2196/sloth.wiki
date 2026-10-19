@@ -55,6 +55,7 @@
 - [[platform-vtable]]
 - [[version-checkin]]
 - [[manifest-format]]
+- [[release-checklist]]
 - [[pcap-export]]
 - [[posture-report]]
 - [[jsonl-schema]]

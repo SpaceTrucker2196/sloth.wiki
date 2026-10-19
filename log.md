@@ -3498,3 +3498,110 @@ derived source lists (#115); the gate list includes both test binaries
 under ASan+UBSan; the "make clean between configs" rule is downgraded
 now objects are per config. `agents/converge.md` gains the sibling-grep
 rule. [[architecture]] gains "do not add arrays to `sloth_state_t`".
+
+## 2026-10-18 — the suite is built the way the program ships (#116)
+
+`sloth_test` is compiled `WITH_NCURSES` + `WITH_PCAP` and links
+`src/tui.c` and `src/capture/probe.c`. Views draw into an offscreen
+ncurses screen (`tui_init_offscreen()`, `newterm()` over `/dev/null`);
+`tui_test_line()` / `tui_test_screen()` read the cells back through the
+wide-char API, and `tests/runner.h` gains `ASSERT_LINE_HAS`,
+`ASSERT_SCREEN_HAS` and `ASSERT_SCREEN_LACKS`. The capture-path suite
+runs inside `make test`; `sloth_test_pcap`, `tests/null_tui.c` and
+`tests/test_capture_path_main.c` are deleted, and `make
+test-capture-path` is an alias for one release. `make
+sloth_test_noflags` builds the suite without either flag, link-only.
+`probe_clear` joins `SLOTH_RESETS` (its exclusion existed only because
+probe.c was not linked). First compile of `dashboard_bands.c` in the
+test build found the packets-band bargraph comparing a truncated slot
+against the untruncated info string, so a long info took a new slot per
+packet; it now matches on the stored form, and `dashboard_info_clear()`
+resets the table. The `[m]` key tests in `test_iface_graph.c` would now
+have opened the host's interfaces; they go through the `--iface`
+allow-list refusal instead. Pages: [[architecture]], [[sloth]],
+[[cli-reference]].
+
+## 2026-10-19 — #116 continued: view tests assert what they draw
+
+`tests/test_views_render.c` drives every `sloth_views.def` entry
+through `tui_draw()` (tab selection by reverse video, body equals the
+view's own draw, dashboard has no tab bar, wrapped tab bar, a seeded
+row for the two draws nothing called) and ratchets `ASSERT(1)`: 98 at
+the start of the slice, 10 left, none of them a render test. The ones
+left are sanitizer-only no-crash checks with nothing observable to
+assert: `test_action_snoop.c`, `test_chanhop.c`, `test_capture.c`,
+`test_dns_snoop.c`, `test_fragattack.c`, `test_fragattack_view.c`
+(NULL snapshot), `test_jsonl.c` (two), `test_karma.c` (NULL key
+buffer), `test_pcap_format.c`. Reading the screens back found five
+display defects, each fixed with the assertion that found it: the
+dashboard's KARMA `!` badge was drawn into the cell the panel separator
+then overwrote and had never shown; the DNS log's Answer column sat two
+cells right of its header on unselected rows; the WiFi detail pane
+padded the signal value and printed `dBm` under the next column; the
+packet detail pane said "build with WITH_PCAP=1" from code compiled only
+WITH_PCAP; the process tree's fold set had no reset, so one test's fold
+leaked into the next (`view_procs_fold_clear()` joins `SLOTH_RESETS`).
+`test_procs.c`'s detail case used PID 99 and printed the host's process;
+it uses a PID above any `pid_max` now. Pages: [[mutation-testing]].
+
+## 2026-10-18 — process memory on `sensor_health` (#121)
+
+The production sensor reached 7.7 GB RSS over twelve days on the
+pre-2026-10-14 binary and the stream never said so. `sensor_health`
+now carries `rss_kb`, `rss_hwm_kb`, `sqlite_mem_kb`,
+`sqlite_mem_hwm_kb`, `malloc_kb`, `fd_count` and `resolver_calls`,
+appended after the parse-fault breakout, `-1` for "not measured", and
+outside the change-only signature (sampled only after a line is already
+going out). Read-only samples of the new binary on the issue showed
+RSS flat (+720 kB over 2 h 18 m, `[heap]` +8 kB, no NSS mapped), so
+the growth lived in code the 2026-10-14 fixes removed; these fields are
+what would show a recurrence. [[jsonl-schema]].
+
+## 2026-10-18 — the remaining thresholds into the `--tune` registry (#120)
+
+Forty rows appended to `src/tune.c`. Five are the flags that parsed
+with `atoi()` or a private `strtol` — `--correlate-retain`,
+`--handshake-retention`, `--db-interval-secs`, `--db-retain-days`,
+`--db-max-mb` — now aliases through `tune_set_value()`, so `5x` and
+`abc` exit 2 naming the knob instead of becoming 5 and "default"; the
+`--wps-*` aliases lost their `atoi()` the same way. The other
+thirty-five are the detector thresholds that were still `#define`s
+(`scan.*`, `deauth.flood_*`, `beacon.flood_*`, `auth.flood_*`,
+`assoc.flood_*`, `probe.flood_*`, `btm.abuse_*`, `saq.flood_*`,
+`rts.flood_*`, `bd.*`, `queue_evict.*`, `transit.*`, `presence.*`,
+`seqnum.corr_*`). The `#define` stays as the default and the row reads
+it; the use site reads the knob. Ring-backed counts cap at the ring.
+`sensor_health.tuned` reports them with no schema change. Clearing the
+`[j]` seqnum table no longer resets `--correlate-retain`. Pages:
+[[cli-reference]], [[jsonl-schema]], [[retention]].
+
+
+## 2026-10-18 — element helpers once: SSID, PHY tier, OUI vendor (#127)
+
+`src/dot11_ie.{h,c}` holds the SSID copy, the PHY-tier classifier and
+the vendor-IE OUI table that were each written two or three times.
+Defect F fixed: probe_pnl.c read Element ID Extension 81 as Multi-Link
+and ignored 106/107, so `pnl_client.phy` disagreed with `beacon.phy`;
+both now use 106/107/108 and ext 81 alone reads `legacy` on both (and in
+`wifi_assoc_req.phy`, which shares the beacon parser). The WPS
+attribute walk in `beacon_parse_ies` and the WSC walk in `eap_parse.c`
+moved onto the shared iterator and now count in `ie_overrun`.
+Page: [[jsonl-schema]] → *Parse faults*.
+
+## 2026-10-18 — Supply-chain basics, first slice (#142)
+
+`db_open()` and `rq_open()` refuse a **loaded** sqlite below 3.31.0
+(`src/libver.c`); the compile-time `#error` (#134) cannot see the
+library the dynamic linker picks. `sloth --version` gains two lines
+naming the loaded libpcap and sqlite, and `sensor_health` gains `libs`
+with the same two, appended and outside the change-only signature.
+`make check-deps` (run by `all`) applies pkg-config floors — sqlite
+3.31.0, libpcap 1.9.0 — fatal when unmet, a one-line notice when
+pkg-config or a `.pc` file is absent. `make sbom` writes a CycloneDX
+1.5 SBOM of the five link deps (`tools/sbom.sh`). `tests/test_ci_pins.c`
+gains a `runs-on: *-latest` classifier; the workflow half of the slice
+(runners to `ubuntu-24.04`, the `sbom` and `release-attestation` CI
+jobs) did not land and is the open remainder. New page
+[[release-checklist]], including the manual `git tag -s` step. Pages:
+[[jsonl-schema]], [[cli-reference]], [[version-checkin]],
+[[threat-model]] (TB-7 and its risk row, partly closed).
