@@ -6,6 +6,7 @@
 - [[monitor-mode]]
 - [[where-exploits-happen]]
 - [[wifi-sigint-techniques]]
+- [[wifi-sigint-guide]]
 - [[cli-reference]]
 - [[wifi-state-of-the-art]]
 
@@ -29,6 +30,7 @@
 **WiFi SIGINT**
 
 - [[wifi-sigint]]
+- [[wifi-sigint-guide]]
 - [[non-ip-sensors]]
 - [[mac-randomisation]]
 - [[evil-twin-reproducer]]
