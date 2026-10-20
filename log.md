@@ -4143,3 +4143,35 @@ unchanged ([[jsonl-schema]] § Cadence). A test drives
 from the file, not from the 16 KiB `slurp()` window. A positive
 `set_channel()` return is now covered as `EIO`. `make bench` binaries
 moved under the per-config `build/<cfg>/bench/`.
+
+## 2026-10-20 — #92 slice 3: hashed per-session manifest; truthful wired-ring snaplen
+
+[[pcap-export]] gains §5. Every file sloth commits under `--pcap-dir`
+and `--eapol-dir` (IP alert pcaps, evidence pcaps, handshake pcaps,
+`eapol.22000`) gets a line in `sloth-manifest-<start>-<suffix>.jsonl`
+in that directory: name, size, SHA-256 re-read after commit, sink,
+incident and rule where there is one, written-at, and `reconstructed`.
+One manifest per directory per run, `O_EXCL`, each line fsync'ed;
+swept with `--eapol-dir`. The page says plainly that a hash is not
+chain of custody. Manifest failures count on the sink's existing
+`storage_*_failures` ([[jsonl-schema]]); no new field, no flag. The
+per-alert and `w` pcaps now declare snaplen 64, what the wired ring
+keeps, instead of 65535. The embedded SHA-256 gained the FIPS 180-4
+896-bit vector.
+
+## 2026-10-20 — #92 slice 3 review: manifest hashing leaves the EAPOL lock
+
+[[pcap-export]] §5. The three `--eapol-dir` sinks now pin a committed
+file under the EAPOL lock (open + size + dup'd dirfd) and hash, append
+and fsync its manifest line after releasing it, so the poll thread no
+longer waits on the capture thread's hash of a growing `eapol.22000`.
+The pin hashes only the committed size of the committed inode, so a
+later append or replace cannot make a line describe bytes it did not
+commit. Measured with a new `make bench` program: a 16 MiB 22000 file
+costs ~80 ms per line on an i7 laptop, all of it now outside the lock
+but still on the capture thread — the page says so. A manifest whose
+failed append cannot be cut back is abandoned for `-N` rather than
+appended to after the fragment. New tests: the `--eapol-dir` manifest
+failure on the EAPOL counter, a failed handshake rename not listed, a
+failed fsync spending its `seq`, the clamp on a corrupt ring
+`raw_len`, an unnamed kind omitting `rule`.
