@@ -55,6 +55,7 @@
 
 - [[ip-palette]]
 - [[platform-vtable]]
+- [[compiler-coverage]]
 - [[version-checkin]]
 - [[manifest-format]]
 - [[release-checklist]]

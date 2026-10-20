@@ -3824,3 +3824,206 @@ sequence-number randomisation is now the common case on current phones
 `docs/views/seqnum.md`, replacing the "rare; custom firmware" wording.
 Five researcher/fact-checker pairs (99 claims kept, 36 dropped) and five
 review lenses (51 findings, all applied) preceded the commit.
+
+## 2026-10-19 — deauth tables on `stab_t`; two evict fields (#143)
+
+`src/deauth_snoop.c`'s observation and (BSSID, victim) tables, the
+last hand-written find-or-add pair that the #110 close-out grep
+missed, are now `stab_t` STAB_OLDEST. `sensor_health` gains two
+appended fields, `evict_deauth_obs` and `evict_deauth_victim`; rows
+aged out after 60 s of silence are retired, not counted. Recency stays
+monotonic milliseconds, held in the row's `time_t` stamp. Detector
+behaviour, eviction victim and snapshot order are unchanged; the replay
+golden differs only by the two keys. Updated [[jsonl-schema]] (field
+list, example, counted list, meaning) and [[ring-buffers]] (the
+"still hand-written" list).
+
+## 2026-10-19 — recorded mutation run: views, probe.c, main.c (#143)
+
+[[mutation-testing]] gains "Recorded run: views, probe, main": one
+`make mutate` run at `6542fd1` per area, sampled with `--seed 143` —
+`src/views/*.c` 8/55 killed (14.5%), `src/capture/probe.c` 12/25
+(48.0%), `src/main.c` under `--target replay-check` 5/60 (8.3%) — with
+the exact commands, the confidence interval for each sample, and where
+the survivors cluster. The "don't waste cycles" note on `main.c` now
+names its replay-check oracle.
+
+## 2026-10-19 — deauth stamp fits a 32-bit `time_t` again; review fixes (#143)
+
+Review of the `stab_t` move found that its build-time check
+(`sizeof(time_t) >= sizeof(uint64_t)`) dropped every 32-bit-`time_t`
+target — i386, and armhf without `_TIME_BITS=64` such as Raspberry Pi
+OS bookworm 32-bit — with no owner ruling and no deployment note. The
+check is gone. `src/deauth_snoop.c` rows keep the `uint64_t` monotonic
+`last_ms` for ageing and give `stab_t` an epoch-relative `time_t stamp`,
+rebased to now − 60 s and restamped at every snapshot, so a stamp stays
+under about a minute and fits any `time_t`. 32-bit targets build as
+they did before the slice; the eviction order is unchanged, since a
+rebase shifts every stamp by the same amount. Two tests pin what was
+only claimed: the age-out's upward walk leaves `[E,D,C]` where
+`stab_expire()` would leave `[D,E,C]`, and eviction order survives the
+epoch move. Updated [[ring-buffers]], `docs/views/deauth.md` (128-row
+tables, the two evict counters) and [[mutation-testing]] (`LC_ALL=C`
+on the views command, since the sample depends on glob order, and 43
+min as the cost of a re-run).
+
+## 2026-10-19 — #85 close-out: dead-worker scope, `scope_dropped` contract
+
+`capture_scope_poll()` derived `no_capture` from "a handle is open", so
+a capture thread that died (`perm_lost`, `iface_gone`, any exit) kept
+its handle and the scope read `enforced` while nothing was collected.
+The scope state now uses the same liveness as `capture_running`
+(`capture_worker_live()`), so a dead worker reads `no_capture`.
+`scope_dropped` no longer counts a `[y]` deselect of a pinned,
+still-valid interface under an allow-list — authorization failures
+only, as [[jsonl-schema]] already said (owner decision 2026-10-19: the
+code follows the doc). Owner decisions of the same date recorded in
+[[jsonl-schema]], [[cli-reference]] and `docs/views/interfaces.md`:
+a replugged adapter stays failed closed until restart, and an
+unresolvable `--iface` name stays a stderr notice plus `degraded`. The
+consumer example's comment no longer claims fail-closed means nothing
+out of scope was collected.
+
+## 2026-10-19 — README and site pages follow the applied MISSION §2 (#84)
+
+README's "Strict observation" table said sloth had "exactly two"
+behaviours beyond observation; MISSION §2 rule 1 (rewritten 2026-10-14)
+lists five. The table now carries reverse DNS, the scan trigger,
+`--hop`, a routable `--data-socket` and promiscuous mode, each with its
+default, opt-in and what `--strict` does to it. The WiFi SIGINT section
+no longer calls `--strict --hop` an open owner decision (ruled
+2026-09-30: `--hop` stays allowed under `--strict`), and the stale
+"§2.1", "first carve-out" and "sole carve-out" references are gone.
+`docs/index.html` and `docs/philosophy.html` dropped "never scans, never
+modifies kernel state". The `--strict` help text stopped saying a
+routable socket still binds under it (refused since 2026-10-06), and
+[[cli-reference]]'s `--hop` row stopped counting kernel-state writes.
+`tests/test_docs_consistency.c` now pins MISSION §2's flags to the ones
+`src/main.c` parses, both ways, for `--allow-active`, `--strict` and
+`--hop`.
+
+## 2026-10-19 — data-socket exposure drops the "carve-out" framing (#84)
+
+[[data-socket-exposure]]'s mDNS note called the Avahi advertisement a
+"carve-out (MISSION.md §2)". The charter rewrite retired that framing;
+§2 rule 1 covers the advertisement as an opt-in, announced
+network-using service, and the note now says so. The site hero's "Every
+exception opt-in and announced" was narrowed to every network-using
+option, since §2 names promiscuous mode as the one write that is
+neither.
+
+## 2026-10-19 — #90: `[y]` KARMA view fits 100x33
+
+The `[y]` view's page budget now counts its two-line legend and starts
+from the row the view begins on, so a full table no longer pushes the
+legend (the "a hypothesis, not an identification" line) off a 100x33
+screen. Rows fit the width instead of wrapping: the top SSID shrinks
+first, then the tool label, keeping the `/conf? provisional` tail whole.
+The second legend line was 108 columns and is shortened to 97. Detail in
+`docs/views/karma.md` (*Fit at the 100x33 minimum*); see [[alerts]] for
+the `KARMA_AP` rule it mirrors.
+
+## 2026-10-19 — #90: sloth corroborates, never confirms
+
+Recorded the owner ruling of 2026-10-19 (#145 ruling 2) in
+[[jsonl-schema]] and the `KARMA_AP` row of `docs/views/alerts.md`: there is no
+`CONFIRMED_ATTACK` state and no tier above CRIT, which for `KARMA_AP`
+means *corroborated*. `signature_version` and the boolean `validated`
+stay as shipped. `tests/test_alerts.c ::
+test_karma_pmkid_harvest_noted` now pins that a PMKID alone leaves the
+candidate at WARN.
+
+## 2026-10-19 — #90: a clipped `[y]` tool label is marked
+
+A tool label the `[y]` KARMA view had to shorten to fit 100 columns now
+ends in `~` (`[ESP32 M~/med? provisional]`), and below three kept
+characters only the marker is left (`[~/med? provisional]`), so a stub
+like `ES` is never read as the whole name of some other tool. The
+`docs/views/karma.md` mockup is redrawn as the row renders at 100
+columns. The same top-of-screen page budget in the other list views is
+tracked in #150.
+
+## 2026-10-19 — #95 close-out: reentrant time calls
+
+The last eight non-reentrant time call sites in `src/` (`posture.c`
+`gmtime`, six protocol views and three dashboard bands `localtime`)
+now use `gmtime_r`/`localtime_r` into a local `struct tm`, and their
+`tests/cppcheck.supp` entries are gone. [[threat-model]] X1 row
+updated: no non-reentrant time call remains.
+
+## 2026-10-19 — #95 close-out: worker signal masks and the lock table
+
+Every worker thread (capture, probe, DNS) is now created through
+`worker_thread_create()` (`src/worker_thread.c`), which starts it with
+SIGINT and SIGTERM blocked so `on_signal()` only ever runs on the main
+thread; `tests/test_worker_thread.c` checks the helper, a live DNS
+worker's kernel-reported mask, and that no other `src/` file calls
+`pthread_create()`. [[architecture]] gains *Threads, signals and locks*:
+the thread list and a table of every module mutex, what it guards and
+what it takes while held. The issue's proposed rule (no module takes
+another's lock while holding its own) was checked and does not hold —
+43 cross-module edges, all acyclic — so the page records the measured
+order and an acquire-downward rule instead, and corrects the
+`src/fragattack.c` comment that called `eapol_log`'s mutex a leaf.
+
+## 2026-10-19 — #95 close-out: compiler and architecture coverage
+
+Added [[compiler-coverage]]: CI builds on gcc (Ubuntu 24.04's default)
+and clang for fuzzing, x86-64 only, with no 32-bit, big-endian, musl or
+BSD job. Records that wire parsing goes through `src/bytes.h` byte
+assembly and `memcpy`, never casts, and lists the host assumptions that
+do exist — in-place netlink attribute casts (4-octet aligned, including
+64-bit reads), `long` timestamps, no `time_t` width assertion, `int`
+lengths, unaudited `char` signedness in the text-protocol scanners.
+Linked from [[index]].
+
+## 2026-10-19 — #95 close-out: rollback instructions
+
+[[release-checklist]] gains section 5, *Rolling back to the previous
+tag*: fetching and verifying a release (signed tag, `SHA256SUMS` against
+the release notes, `gh attestation verify`), the finding that v1.8.4 and
+earlier have none of the three (unsigned tag, no checksums in the notes,
+no attestation workflow yet) and so can only be rebuilt from the tagged
+commit, and a table of what on-disk state survives a downgrade: the
+`--db` file is refused across a schema change (v5 here, v4 at v1.8.4)
+and must be moved aside; JSONL is appended to in the older, additive
+shape; snapshot, research DB, pcaps and reports carry over; the shipped
+unit's flags all exist at v1.8.4. Step 10 no longer calls the
+attestation workflow pending — it landed in `9131b8e`.
+
+## 2026-10-19 — #96 close-out: word-form counts, dashboard `!persist` badge
+
+Removed the last spelled-out counts that described the build: "the six
+rules" in the [[alerts]] frontmatter and in [[sloth]], and "Three rules
+return `""`" in [[alerts]] § Exposure rules, which named three of the
+five cited-but-techniqueless kinds; the two-rule note in
+[[threat-intel]]'s Last-updated line now names the rules.
+`tests/test_docs_consistency.c :: test_no_word_form_counts` fails on a
+number word (two..twenty) directly before "rules" or "views" in any wiki
+page but this log, README.md or MISSION.md; two subset counts that are
+not the build's shape ([[wifi-sigint]]'s v1.1 "four views",
+[[tool-fingerprints]]' "three rules" of matching) are allowed by exact
+page, phrase and occurrence count.
+
+The `!persist` storage-failure badge now shows on the ncurses dashboard,
+the startup view, which has no tab bar: right-aligned on the Interfaces
+title rule, and under the "terminal too small" notice. [[retention]] §6
+no longer records the gap; [[cli-reference]] § Status badges and
+[[dashboard]] describe where it is drawn. The dashboard minimum size in
+[[dashboard]] and [[ip-palette]] is corrected from 100×33 to the 102×41
+`view_dashboard_draw()` computes.
+
+## 2026-10-19 — #96 review: dashboard `!persist` badge edge cases
+
+Review fixes on the dashboard badge. A badge too long for the
+Interfaces title is now cut between whole `sink:N` tokens and marked
+`+`, never mid-number (a raw character cut had turned `eapol:2147483647`
+into `eapol:2147`). On a terminal too small for the tile the badge goes
+on the row after the "too small" notice, which wraps below ~76 columns,
+instead of overprinting it on row 1. The layout-unchanged test's
+comment now names the mutation that actually made its row diff fail.
+The sanitised run of the new truncation test found `persist_badge()`
+summing the three counters in an `int`; the total is now summed wide
+and saturated at `INT_MAX`.
+[[cli-reference]] § Status badges, [[dashboard]] and [[retention]] §6
+updated.

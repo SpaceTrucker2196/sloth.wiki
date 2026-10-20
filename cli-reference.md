@@ -17,8 +17,9 @@ only that each flag and key is here.
 **Sources**: `src/main.c` (`print_usage`, `main` argv loop, `handle_key`),
 `include/sloth_views.def` (expanded by `src/view_labels.c`),
 `include/sloth.h`; `src/persist_health.c`
-(`persist_badge`) and `src/tui.c` (`draw_tabbar`, both front ends) for
-the status badges.
+(`persist_badge`), `src/tui.c` (`draw_tabbar`, both front ends) and
+`src/views/dashboard_bands.c` (`draw_persist_badge`) for the status
+badges.
 
 **Last updated**: 2026-10-19.
 
@@ -66,7 +67,7 @@ single mode driven by flags.
 |------|-----|---------|--------|
 | `--iface` | `NAME` | all | Restrict the stream to `NAME` (repeatable, max `MAX_IFACES`). Logical only — OS iface state untouched. |
 | `--monitor-only` | — | off | Restrict capture to the auto-discovered monitor interface. **Fail-closed**: exits non-zero if none found or it can't be enforced. |
-| `--hop` | — | off | Passive channel-hopping: retune sloth's own monitor interface across a 2.4/5 GHz list, dwelling on activity. One of two kernel-state writes. Needs monitor mode + `CAP_NET_ADMIN`. No frame transmitted. → [[monitor-mode]] |
+| `--hop` | — | off | Passive channel-hopping: retune sloth's own monitor interface across a 2.4/5 GHz list, dwelling on activity. A kernel-state write on sloth's own radio; allowed under `--strict` (owner ruling 2026-09-30, #84). Needs monitor mode + `CAP_NET_ADMIN`. No frame transmitted. → [[monitor-mode]] |
 | `--tune NAME=VALUE` | name=value | — | Move one knob in the registry — a detector threshold, one of the three storage floors, one of the two per-alert-pcap export policy knobs (#96), or one of the two data-socket hygiene knobs (#135). **`socket.max_per_peer`** (default 4, 1..16) caps how many of the data socket's 16 client slots one peer may hold at once — a uid on `unix:` (`SO_PEERCRED`), an address on `tcp:`, and one shared capped bucket for any peer the kernel cannot identify; over the cap the connection is closed at accept and counted in `sensor_health.socket_peer_refused`. **`socket.idle_secs`** (default 900 = three JSONL heartbeats, 0 = never) closes a client that has made no progress for that long whatever its queue holds; the old 30 s stall rule only ran while bytes were queued. See [[data-socket-exposure]] §4.1. **`pcap.min_severity`** defaults to `2` (CRIT only), which is what `--help` has always claimed and the export never checked; `0` keeps every alert carrying a `match_ip`, the pre-#96 behaviour. **`pcap.key_cooldown_secs`** defaults to `3600`: the same alert key exports at most once an hour, because an alert evicted from the engine and re-fired is the same finding, not new evidence. `0` disables it. Together those two are the "full capture" escape — set both to 0 and nothing is filtered. `storage.min_free_pct` defaults to **5 and is ON**: sloth refuses a new `--pcap-dir` write when free inodes or free bytes fall under that share of the filesystem. `storage.min_free_mb` and `storage.min_free_inodes` are absolute overrides, `0` = none. The default is relative because an absolute one cannot suit two filesystems of different size — the floor that protects a 30M-inode host would refuse every write on a small one. Set `storage.min_free_pct=0` and leave the others at 0 for the pre-guard behaviour. See [[retention]]. **Repeatable.** An unknown name, a non-integer, or a value outside the knob's range **exits 2** — a threshold the operator believes they set but did not is worse than no knob, so a bad `--tune` never falls back to the default. Any knob off its default is reported in `sensor_health` (`tuned`, `tuned_count`) and as a fault-only `tuned N/M` token on the Interfaces health strip, so a detuned sensor and a quiet segment do not read alike (#82). Since #120 the registry also holds the detector thresholds that were still compile-time `#define`s — `scan.port_thresh`, `deauth.flood_thresh`/`flood_window_s`, `beacon.flood_*`, `auth.flood_*`, `assoc.flood_*`, `probe.flood_frames`/`flood_window_s`, `btm.abuse_*`, `saq.flood_*`, `rts.flood_rate`/`flood_sustain_s`, `bd.*` (beaconing; the two ratios as whole percent), `queue_evict.*`, `transit.*`, `presence.*`, `seqnum.corr_seq_window`/`corr_dt_max_s` — each defaulting to the value it had as a `#define`; where a count lives in a fixed ring, the knob's upper bound is the ring size, so a threshold cannot be raised past what the detector can hold. The table below lists them. |
 | `--tune-list` | — | — | Print every knob with its default, current value and unit, then exit 0. The registry is the contract: adding a tunable adds a row there, not a new flag — which is why the storage floors are knobs and not `--min-free-mb`. |
 | `--allow-active` | — | off | Opt in to the two active behaviours: (1) reverse-DNS PTR queries on cache miss; (2) nl80211 **passive** scan triggers (no SSID list, no probe transmitted). Prints one stderr line naming what it enabled; never silent. |
@@ -111,7 +112,9 @@ interfaces once on stderr: `none of the requested interfaces could be
 resolved (<names>)` when nothing pinned, `requested interfaces not
 resolved (<names>)` when only part of the list did. This is a
 diagnostic, **not** a refusal — it does not change the exit code, and a
-run that prints it still collects on whatever did pin. Nothing is
+run that prints it still collects on whatever did pin. That is an owner
+decision (2026-10-19, #85 close-out), as is a replugged adapter staying
+failed closed until restart. Nothing is
 printed when capture could not be opened at all; that case already has
 its own warning, and no name could have pinned either way. The claim is
 scoped to the IP capture stream: the monitor radio sits outside the
@@ -321,12 +324,21 @@ How `persist_badge()` (`src/persist_health.c`) formats it:
   stream, per sink as `storage_jsonl_failures`,
   `storage_pcap_failures` and `storage_eapol_failures`
   ([[jsonl-schema]]).
-- **Where it is not drawn.** Under ncurses, `tui_draw()` gives the
-  dashboard (`[o]`) the entire screen and draws no tab bar there — and
-  the dashboard is the startup view, so the badge is seen only after a
-  switch to a detail view. The ANSI fallback (`WITH_NCURSES=0`) draws
-  the bar on every view, dashboard included. A badge that is absent
-  therefore means "healthy" only on a view that has a tab bar.
+- **Where it is drawn.** On the tab bar of every view that has one,
+  in both front ends. Under ncurses the dashboard (`[o]`, the startup
+  view) has no tab bar — `tui_draw()` gives it the whole screen — so
+  it draws the same badge right-aligned on its **Interfaces** title
+  rule, and under its "terminal too small" notice when the terminal
+  cannot hold the tile (`draw_persist_badge`,
+  `src/views/dashboard_bands.c`). Until 2026-10-19 it did not, and the
+  badge was seen only after a switch to a detail view. The ANSI
+  fallback (`WITH_NCURSES=0`) draws the bar on every view.
+- **Truncated by whole sinks on the dashboard.** When the Interfaces
+  title is too short for every failing sink, the dashboard drops
+  whole `sink:N` tokens from the right and ends the badge with `+`
+  (`!persist jsonl:3 pcap:1+` means at least one more sink failed),
+  never cutting a count to its leading digits. If not even one token
+  fits, it shows the bare `!persist`.
 
 The badge is the only signal **on the tab bar**, but not the only one
 anywhere — three others carry the same fact, and an integrator should
