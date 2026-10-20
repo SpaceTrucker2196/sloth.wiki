@@ -5,7 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-10-20.
+**Last updated**: 2026-10-20 (#82: the two Pixie-Dust rules; what they do not see).
 
 ---
 
@@ -22,7 +22,7 @@
   | `rules_wifi_mgmt.c` | 802.11 management/control plane and the sensor's radio: the floods, BTM, CSA, RRM, RTS, SA Query, MFP, Block Ack, malformed management frames, probe floods, recon, transit, unknown devices, RF degradation, no monitor radio, PM forgery, queue release, TPC |
   | `rules_twin.c` | impersonation: the evil-twin family, SSID confusion, KARMA, open/camera setup SSIDs, captive portal, WPA downgrade, SAE, FragAttacks — and the pair scoring the Twins view shares |
   | `rules_enterprise.c` | rogue RADIUS, PEAP without a server certificate, the three WPS verdicts |
-  | `rules_mle.c` | the five 802.11be Multi-Link Element rules |
+  | `rules_mle.c` | the 802.11be Multi-Link Element rules: five keyed by MLD MAC, two by BSSID (#104) |
 
   `src/alerts.h` is the public API and did not change.
 - **Rule order is a table (#118).** `alerts_update()` derives the
@@ -371,19 +371,47 @@ Three tiers, yellow → orange → red, with cross-panel coloring (see
 The full table lives in [`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md);
 the headline rules per tier:
 
-- **LOW**: `PORT_SCAN`, `NXDOMAIN_BURST`, `PROBE_FLOOD`
+- **LOW**: `PORT_SCAN`, `NXDOMAIN_BURST`, `PROBE_FLOOD`, `SURV_DNS`
 - **WARN**: `DEAUTH_FLOOD`, `BEACONING`, `DGA_DOMAIN`, `WEAK_TLS`,
   `SURV_CLOUD_SNI`
 - **CRIT**: `THREAT_DOMAIN`, `THREAT_IP`, `ARP_SPOOF`, `ROGUE_DHCP`,
   `EVIL_TWIN`, `KARMA_AP`, `DNS_TUNNEL`, `ATTACK_TOOL_UA`,
-  `ATTACK_PATH`, `WPS_PIN_BRUTE`, `WPS_PBC_RACE`
+  `ATTACK_PATH`, `WPS_PIN_BRUTE`, `WPS_PBC_RACE`,
+  `WPS_PIXIE_LIKELY_SUCCESS`
+
+### Multi-Link rules keyed by BSSID (#104)
+
+| Kind | Sev | Fires on |
+|---|---|---|
+| `MLE_RECONFIG_NO_MLO` | WARN | a Reconfiguration Multi-Link element in a Beacon or Probe Response from a BSSID that has never sent a Basic Multi-Link element, the frame itself included |
+| `MLE_PR_BEACON_DIFF` | WARN | a Probe Response whose own Basic MLE names a different MLD MAC or own Link ID than the same BSSID's newest Beacon within 30 s. Not compared, so not caught: a Probe Response whose every Basic MLE carries an AP MLD ID, and the Link ID when either frame omits Link ID Info |
+
+The five earlier MLE rules key on the MLD MAC an element asserts
+(`sloth_mld_t`); these two need the BSSID that sent the frame, so they
+read a separate 64-row table, `sloth_mle_bss_t`, filled by
+`src/mle.c :: mle_bss_observe_frame()` from Beacons and Probe
+Responses. A row is created only for a BSSID that sent some Multi-Link
+element.
+
+Both are shaped by what a **conformant** AP MLD sends, read from
+hostapd's builders: it puts a Reconfiguration MLE in the same Beacon as
+its Basic MLE, so the first rule counts the frame's own Basic MLE; and
+its multi-link Probe Response carries Per-STA Profiles, an extra Basic
+MLE with an AP MLD ID for another MLD, and a moving BSS Parameters
+Change Count, none of which a Beacon has, so the second compares only
+the MLD MAC and the own Link ID. Both cite their frames from the
+evidence ring and say *corroborates*, not *confirms*. Not caught: a
+Reconfiguration MLE forged from the cloned BSSID of a real AP MLD. See
+`research/ieee/802.11be-2024-9.4.2.322-bss-mle-consistency.md` and the
+rows in `docs/views/alerts.md`.
 
 ### Surveillance-vendor endpoints (#105)
 
 `SURV_CLOUD_SNI` fires when a host on the monitored segment opens TLS
 whose SNI names a body-cam or ALPR platform's cloud — Axon's evidence
-platform (`evidence.com`, `axon.com`) or Flock Safety
-(`flocksafety.com`). The hostname was already in state from a
+platform (`evidence.com`, `axon.com`), Flock Safety
+(`flocksafety.com`) or Verkada's camera control plane
+(`control.verkada.com`). The hostname was already in state from a
 ClientHello sloth overheard, so the rule is a lookup over the embedded
 table in `src/vendor_watchlist.c` and adds no capture surface.
 
@@ -401,14 +429,50 @@ a hit:
   still gated on owner decisions recorded in that issue.
 - **The table is short because every row needs a primary vendor
   source.** #105 lists roughly two dozen more vendors with candidate
-  domains, all at the issue's own "confidence: low"; none is included.
-  A domain nobody publishes is a guess with a vendor's name attached,
-  which is the overstatement #90 is open about.
+  domains, all at the issue's own "confidence: low". A row ships only
+  for a vendor that publishes its own network-requirements or firewall
+  allow-list document naming the domain (#145 ruling 2), one row per
+  document. Verkada passed that bar (its *Camera Network Settings*
+  page); Ring failed it (its ports page names no domains); the rest
+  had no such document this pass could locate. A domain nobody
+  publishes is a guess with a vendor's name attached, which is the
+  overstatement #90 is open about.
+
+`SURV_DNS` reads the same table from the other end of the exchange: a
+DNS **query** from a host on the segment naming a watchlist domain,
+keyed on vendor plus that local host like the SNI rule. It covers the
+cases where no parseable ClientHello follows the lookup (QUIC, ECH, a
+TLS path the capture misses), and Verkada documents that its devices
+do not use DNS over HTTPS, so their lookups are plaintext. It is LOW,
+one tier under `SURV_CLOUD_SNI`, because a lookup is weaker than a
+session — prefetching browsers and link previews resolve names nobody
+connects to. Both firing for one host and vendor corroborate each
+other; neither confirms a device. Responses are skipped: their source
+is the resolver, which would fold every client behind it into one
+alert.
+
+Three edges, found in review:
+
+- **A forwarding resolver is still an asker.** Skipping responses does
+  not keep a resolver out of the key. Where sloth sees a Pi-hole or a
+  router's dnsmasq forward a lookup upstream, that query's source is
+  the resolver, so it gets its own alert merging every client behind
+  it. The client's own query, where seen, still gives the per-client
+  alert beside it.
+- **A cut name is not matched.** `dns_log` and `tls_log` keep 63 bytes
+  of a name, and the prefix of a longer one can end on a listed suffix
+  (`<43 x a>.control.verkada.com.evil.example` stores as a Verkada
+  host). The parsers flag a stored name shorter than the wire name
+  (`qname_trunc`, `host_trunc`), and both rules skip it.
+- **One name per incident.** The detail carries the smallest name the
+  host used for the vendor across the ring, not each row's, so two
+  names under one key do not turn the incident into an `alert.update`
+  every 60 s for unchanged evidence.
 
 Embedded, not a file: same choice as the IOC list (MISSION.md §3), so
-behaviour stays reproducible from the commit. #105 asks for a
-SIGHUP-reloaded CSV; that is an architecture-contract question the
-owner has not answered and this leaves it open.
+behaviour stays reproducible from the commit. #105 asked for a
+SIGHUP-reloaded CSV; the owner ruled for the embedded table (#145
+ruling 8).
 
 Full row, including the false-positive cases, in
 [`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md); basis in
@@ -423,7 +487,7 @@ announcing itself over unauthenticated multicast, a camera still in
 setup mode. **Nobody has to be present for any of them to fire**, so
 assigning T1046, T1669 or T1557 would claim an adversary step sloth did
 not observe. They are not the whole set of cited-but-techniqueless
-kinds: `SURV_CLOUD_SNI` (#105, above) and `TPC_ABSENT_HIGH_BAND` (#101,
+kinds: `SURV_CLOUD_SNI` and `SURV_DNS` (#105, above) and `TPC_ABSENT_HIGH_BAND` (#101,
 [[wifi-sigint]]) are on the same list for a posture rather than an
 exposure, and that list in the test named below is the authority — this
 page said "three" while it held five.
@@ -458,6 +522,8 @@ one.
 | `WPS_PIN_BRUTE` | 5 cycles / 60 s | `--wps-pin-brute-cycles N` |
 | `WPS_LOCKOUT_CYCLING` | 2 cycles / 1 h | `--wps-lockout-cycles N` |
 | `WPS_PBC_RACE` | fires above 2 / 120 s | `--wps-pbc-concurrent N` |
+| `WPS_PIXIE_PROBE` | 60 s of silence after M3 with no M4 | `--tune wps.pixie_silence_s=N` |
+| `WPS_PIXIE_LIKELY_SUCCESS` | 24 h look-back from a completed run | `--tune wps.pixie_success_window_s=N` |
 
 `WPS_LOCKOUT_CYCLING`'s evidence is readable: the **WPS ACTIVITY**
 block on the Beacons detail screen (`b`, then Enter on the AP) shows
@@ -467,11 +533,72 @@ age per transition. The screen and the rule call the same counter, so
 the figure in the WARN and the figure on screen are one number. See
 [beacons.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/beacons.md).
 
-Only the **counts** are tunable. The windows are not operator policy:
-60 s is the rate the brute-force threshold is defined over, one hour is
-the period the lockout sawtooth is stated in, and 120 s is the PBC walk
-time the WSC protocol fixes. A knob that moved the walk time would be
-measuring something the protocol does not do.
+For those three only the **counts** are tunable. The windows are not
+operator policy: 60 s is the rate the brute-force threshold is defined
+over, one hour is the period the lockout sawtooth is stated in, and
+120 s is the PBC walk time the WSC protocol fixes. A knob that moved the
+walk time would be measuring something the protocol does not do.
+
+The two Pixie-Dust rules are the other way round, by owner ruling
+(2026-10-19): they have no count, and their *windows* are the knobs —
+how long a run must stay quiet after M3 before it is called abandoned,
+and how far back a completed registration looks for one.
+
+### Pixie Dust (#82)
+
+Source: Bongard, *Offline bruteforce attack on WiFi Protected Setup*
+(Hack.lu 2014), `research/papers/bongard-pixie-dust-2014.md`. The
+attack has two on-air steps and everything between them is offline;
+sloth reads the two steps.
+
+- **`WPS_PIXIE_PROBE`** (WARN) — an attempt that reached M1 and M3 and
+  never M4, M5..M8 or Done, then went silent. M4 is the registrar's
+  next message and carries R-Hash1, the online guess; a registrar that
+  took M3 (E-Hash1/E-Hash2) and sent no M4 wanted only what an offline
+  crack needs. In practice it catches **failed, timed-out or deferred**
+  offline attempts.
+- **`WPS_PIXIE_LIKELY_SUCCESS`** (CRIT, title `WPS_PIXIE_SUCCESS` —
+  the kind name does not fit `ALERT_TITLE_LEN`) — a registration at
+  the same AP that reached M7/M8/Done, from any station, after such a
+  run. Not gated on the silence, because the run with the PIN can
+  start at once. If the probing station also sent refused M4 guesses,
+  the detail says it may be an online PIN brute force that got past a
+  missed M4 rather than Pixie-Dust; the CRIT stands either way.
+
+**What these rules do not see.** A successful `reaver -K` finishes in
+one exchange: reaver (t6x fork, read at `f9b5e15`) runs `pixiewps`
+while it handles M3 and, on success, swaps the cracked PIN in and sends
+M4..M8 on the same run. On the air that is an ordinary M1..M8
+enrolment with no M3 abandon, so neither rule fires. The probe shape is
+what reaver leaves when `pixiewps` fails (NACK, exit) or outlasts the
+receive timeout (silent NACK, exit, *"Send pin with -p"*); the success
+rule reads that run followed by a later one with the PIN. `bully` and
+OneShot were not checked. A possible follow-up is the timing reaver
+does leave: an M3→M4 gap of the `pixiewps` runtime, seconds, against
+an online round trip's fraction of one.
+
+`src/wps_track.c` keeps the per-attempt view this needs: the Mn bits of
+the current attempt (M1 to the next M1), when its M3 arrived, the newest
+closed attempt that was abandoned after M3 and the silence that followed
+it, and when an attempt first reached the credentials. Both rules
+**corroborate, never confirm** (#145 ruling 2): a passive sensor cannot
+see whether the AP's nonce generator is weak, and a receiver gap after
+M3 of a legitimate enrolment produces the same shape.
+
+**No weak-RNG chipset watchlist ships.** #82 proposed one, conditional
+on the pixiewps/Bongard list counting as a primary source. The slides
+name chipset vendors only in passing and map no observable identifier
+(OUI, WPS Manufacturer/Model, firmware) to any flawed generator — and
+say outright that brands reskin chipset reference code and mix
+chipsets — so no row has a primary source and the watchlist is struck
+under #145 ruling 2. The research document records the reasoning.
+
+The session behind both rules is readable on the Beacons detail screen:
+the **WPS SESSIONS** block lists each station's state, the M1..M8 strip,
+whether the newest run is in the abandoned-after-M3 shape and how long
+it has been quiet against the threshold, when the credentials were
+reached, and the last eight EAP-WSC frames. See
+[beacons.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/beacons.md).
 
 Every threshold is a **floor** — the rule fires at or above the count —
 so raising one can only quiet sloth and can never invent a finding. A

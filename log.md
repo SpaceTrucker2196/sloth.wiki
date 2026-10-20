@@ -4187,3 +4187,116 @@ last extension. Bound is now `i + 2`. Effect on output before the fix: a
 straddling read could report TLS 1.3 for a 1.2 hello and add a bogus curve
 or signature algorithm to the JA3/JA4 fingerprints. Regression tests in
 `tests/test_tls_log.c` fail in a plain build without the fix.
+
+## 2026-10-20 — #104 slice 6: MLE_RECONFIG_NO_MLO and MLE_PR_BEACON_DIFF
+
+[[alerts]] gains a "Multi-Link rules keyed by BSSID" section and
+[[wifi-state-of-the-art]] a paragraph on the MLE detector family. Two
+WARN kinds, both T1669, read a new per-BSSID table (`sloth_mle_bss_t`,
+`src/mle.c :: mle_bss_observe_frame()`) fed from Beacons and Probe
+Responses: a Reconfiguration MLE from a BSSID that never sent a Basic
+MLE, and a Probe Response whose own Basic MLE names another MLD MAC or
+own Link ID than the same BSSID's Beacon within 30 s. Only fields both
+frame types carry are compared, so hostapd's multi-link Probe Response
+(Per-STA Profiles, a leading AP-MLD-ID Basic MLE for another MLD) stays
+quiet. Also fixed: `beacon_parse_ies()` kept the last ext-107 element,
+so a Beacon carrying Basic then Reconfiguration MLE dropped the AP MLD
+from the roster; it now keeps the last *Basic* one (type-filtered, and
+last-wins like hostapd's `ieee802_11_parse_mle()`, so an Association
+Request's malformed trailing Basic MLE is the one the structural rules
+see). Citation
+`research/ieee/802.11be-2024-9.4.2.322-bss-mle-consistency.md`
+(hostapd, Wireshark, mac80211; the paywalled clause itself not read).
+`MLE_SWITCH_RATE` is dropped per the #145 ruling; #104 closes on this
+slice.
+## 2026-10-20 — #105 family B close-out: `SURV_DNS` and a Verkada row
+
+[[alerts]]. The surveillance-vendor watchlist in `src/vendor_watchlist.c`
+gains one row, `control.verkada.com` (Verkada's camera control plane,
+cited to its *Camera Network Settings* firewall allowlist), under the
+#145 ruling-2 bar: a row only for a vendor that publishes its own
+network-requirements or allow-list document, one row per document. Ring
+was checked and failed it (its ports page names no domains); the other
+scope-extension vendors had no such document this pass could locate.
+`research/papers/surveillance-vendor-endpoints.md` records each verdict.
+
+New `ALERT_TYPE_SURV_DNS` (LOW, alert count 75 → 76): a DNS query from
+a host on the segment naming a watchlist domain, keyed
+`surv-dns:<vendor>:<local-host>` like `SURV_CLOUD_SNI`. Queries only —
+a response's source is the resolver. LOW because a lookup is weaker
+than a session; the two rules corroborate each other and neither
+confirms a device. No ATT&CK technique, on the named list in
+`tests/test_research_corpus.c`.
+
+## 2026-10-20 — #105 review fixes for `SURV_DNS` / `SURV_CLOUD_SNI`
+
+[[alerts]]. Three review findings on the family B close-out. A query
+name or SNI longer than the 63 bytes sloth stores was kept as a prefix
+that could end on a watchlist suffix, so
+`<43 x a>.control.verkada.com.evil.example` matched Verkada; the
+parsers now flag a stored name shorter than the wire name
+(`dns_log_entry_t.qname_trunc`, `tls_log_entry_t.host_trunc`, via the
+new `dns_read_name_len()`), and both rules skip flagged rows. Both
+rules' detail now names the smallest hostname the local host used for
+the vendor across the ring, so two names under one key no longer emit
+an `alert.update` per minute for unchanged evidence. And the docs now
+say that a forwarding resolver on the segment is its own asking host
+for `SURV_DNS`.
+## 2026-10-20 — Pixie Dust: two rules, probe-response WSC, WPS sessions on [b] (#82)
+
+`WPS_PIXIE_PROBE` (WARN, T1110.002) fires on a WPS run that reached M1
+and M3 and never M4..M8/Done, then stayed silent for
+`wps.pixie_silence_s` (60 s); `WPS_PIXIE_LIKELY_SUCCESS` (CRIT,
+T1110.002) on a registration at the same AP that reached M7/M8/Done
+within `wps.pixie_success_window_s` (24 h) after such a run. Source:
+Bongard, Hack.lu 2014 (`research/papers/bongard-pixie-dust-2014.md`,
+retrieved and quoted). `src/wps_track.c` gains a per-attempt view and a
+16-frame opcode ring per session; the Beacons detail screen gains a
+**WPS SESSIONS** block; the probe-response path now walks the WSC
+element through `beacon_parse_ies()` and merges it into the beaconing
+AP; `tests/fuzz/fuzz_eap_wsc_parse.c` fuzzes `eap_wsc_parse()` and the
+session machine behind it. The weak-RNG chipset watchlist is struck:
+the source maps no observable identifier to any flawed generator, so no
+row has a primary source (#145 ruling 2).
+
+## 2026-10-20 — Pixie Dust review: what the rules do not see (#82)
+
+A review read reaver's source (t6x fork at `f9b5e15`) and found the
+first slice's "reaver -K reruns at once" wrong: reaver runs `pixiewps`
+while it handles M3 and, on success, sends M4..M8 in the same exchange,
+so a successful `reaver -K` is one ordinary-looking M1..M8 run and
+neither Pixie rule fires on it. `WPS_PIXIE_PROBE` catches failed,
+timed-out or deferred offline attempts; `WPS_PIXIE_LIKELY_SUCCESS` the
+later run with the PIN. `docs/views/alerts.md`, `alerts.md` and the
+research document now say so. The success detail now says "may be an
+online PIN brute force" when the probing station also sent refused M4
+guesses (new `guess_n` in `src/wps_track.c`), since one missed M4 in a
+successful online brute force reads as an M3 abandon. The short title
+`WPS_PIXIE_SUCCESS` is documented as deliberate (`ALERT_TITLE_LEN` is
+20). Tests now hold every `attempt_close()` guard, each seen red.
+## 2026-10-20 — #77 last no-hardware slices: `[b]` stack measurements, WSC M1/M2 vendor strings
+
+The `[b]` detail screen gains a `STACK MEASUREMENTS` block showing
+`ie_order_hash` and TBTT jitter. Neither prints a bare 0: a 0 hash
+renders as "not decoded", and a jitter with fewer than two residuals
+renders as "not measured (n/2 samples)". A real 0 µs is printed as a
+reading. `eap_wsc_parse()` now reads the WSC 2.0 §12 Manufacturer /
+Model Name / Model Number / Serial Number attributes from M1/M2 into
+`eap_wsc_info_t`. They are filtered to printable ASCII, clamped at the
+§12 maxima, and measurement only (no rule, no output). New page
+[[attack-hardware-fingerprints]] documents both and carries the refile
+text for the capture-gated remainder (known-stack table, two-radio
+Pineapple pattern, verdict layer, jitter threshold).
+
+## 2026-10-20 — #77 review: stack block moved below the handshakes, resets relabelled
+
+The `STACK MEASUREMENTS` block on the `[b]` detail screen moves from
+under `RADIO` to below `CAPTURED HANDSHAKES`, its note folds into the
+header, and it is drawn only when it and the back hint both fit. The
+screen does not scroll, and the block had been pushing the handshake
+counts and the back hint off the bottom. The reset clause now reads
+`baseline reset(s) (TSF back / BI change / gap)`, since the counter
+includes gap and Beacon Interval rebases. The unsourced "probably not
+one AP" sentence is removed from [[attack-hardware-fingerprints]]. The
+not-measured hint now names monitor mode and consecutive beacons rather
+than the TSF, which every beacon carries (802.11-2020 §9.4.1.10).

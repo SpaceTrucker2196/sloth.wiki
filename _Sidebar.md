@@ -40,6 +40,7 @@
 - [[captive-portal]]
 - [[fragattacks]]
 - [[tool-fingerprints]]
+- [[attack-hardware-fingerprints]]
 - [[enterprise-rogue]]
 - [[ipv6-ndp]]
 - [[smb-snoop]]
