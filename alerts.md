@@ -5,7 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-10-19.
+**Last updated**: 2026-10-20.
 
 ---
 
@@ -36,6 +36,15 @@
   whose finding cites the flood. `tests/test_alert_rules.c` pins those
   pairs by name and fails if a rule defined under `src/alerts/` is
   missing from the table or listed twice.
+- **Frame citations (#92).** The no-IP wireless rules whose triggering
+  frames are monitor frames hand the alert the evidence-ring IDs of
+  those frames (`fire_ev()`, or `fire_inv()` when the rule also reports
+  a confidence), and the JSONL records carry them as `evidence_id_N`.
+  Which rules, and what each cites, is [[pcap-export]] § Which alerts
+  cite frames. The beacon-sourced ones (`BEACON_FLOOD`, `EVIL_TWIN`,
+  `KARMA_AP`) read small rings on the AP record itself
+  (`beacon_ap_t.ev_ids`, `ssid_history_ev`), filled by
+  `beacon_record_ev()`.
 - Dedup key examples: `scan:<ip>`, `threat-d:<domain>`, `threat-ip:<ip>:<port>`.
 - New-key path: JSONL `alert` line + `alert.create` + (optional) pcap
   dump of the matching packets via `src/alert_pcap.c`. See
@@ -305,6 +314,12 @@ The window the burst is measured in (100 ms) is a **chosen** bound and
 says so in the header: 802.11 fixes no deadline for flushing a buffered
 frame, so unlike `PM_FORGE`'s beacon-interval window there is nothing
 to derive from the air.
+
+Both `PM_FORGE` and `QUEUE_EVICT` cite the frames they fired on (#92
+slice 4): the contradicting PM=1/PM=0 pair, and the session-change
+frame plus the released burst. Neither has a flow to export on, so the
+evidence-ring IDs in `evidence_id_N` are the only route back to the
+bytes — see [[pcap-export]] § Which alerts cite frames.
 
 ### Records are not conclusions about people
 

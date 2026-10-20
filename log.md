@@ -4027,3 +4027,119 @@ summing the three counters in an `int`; the total is now summed wide
 and saturated at `INT_MAX`.
 [[cli-reference]] § Status badges, [[dashboard]] and [[retention]] §6
 updated.
+
+## 2026-10-20 — Alert evidence reaches disk; no partial evidence files (#92 slices 1+2)
+
+`dump_new_alert_pcaps()` now exports an incident's cited evidence-ring
+frames through `evidence_export_pcap()` — gated on `--collect-handshakes`
+and `--eapol-dir` per the 2026-10-08 ruling, under the same
+`pcap.min_severity` floor and per-key cooldown as IP alert pcaps — as
+`<incident_id>-<event_id>-<RULE>.pcap`. A DEAUTH_FLOOD CRIT used to
+write zero frames because the loop skipped every alert without a
+`match_ip`. `pcap_path` / `pcap_write_failures` on `alert.*` events now
+also appear for evidence-citing alerts (additive), and `alert_t.pcap_path`
+grew from 80 to 256 bytes so a real directory no longer truncates it.
+The exporter writes temp → fsync → no-clobber `renameat`, unlinking the
+temp on every failure path, so nothing zero-length or truncated is left
+under a final name. The ring and exporter moved to `CORE_COMMON_SRCS`
+because the engine, which every build links, now calls them. Pages:
+[[pcap-export]], [[jsonl-schema]], [[cli-reference]].
+
+## 2026-10-20 — Evidence export review fixes (#92 slices 1+2)
+
+An evidence pcap name is unique within one process only, so a restart
+that re-fires a key in the same wall second can rebuild a name an
+earlier run left on disk. The commit refused it and the engine retried
+every tick, forever: a write, fsync, unlink and counted failure per
+tick, and a `sensor_health` record per tick through `storage_failures`.
+The engine now exports through `evidence_export_pcap_unique()`, which
+commits under `-2` … `-99` and reports the name used; all 99 taken is
+counted once and ends the incident. An alert citing evidence that has
+all aged out now falls back to `--pcap-dir` when it also has a
+`match_ip`, instead of being marked done with nothing written. The
+bare-name fallback for a path over 255 bytes is now tested in both
+exporters. Pages: [[pcap-export]], [[jsonl-schema]].
+
+## 2026-10-20 — #92 slice 4: PM_FORGE and QUEUE_EVICT cite their frames
+
+#107's last slice. `PM_FORGE` now cites the contradicting pair (the
+PM=1 Null/QoS-Null and the PM=0 data frame on another TID), and
+`QUEUE_EVICT` the session-change frame plus the released burst, as
+`evidence_count` / `evidence_id_N` on the `alert` and `alert.*`
+records. `on_probe_frame()` stamps the evidence-ring ID on the decoded
+frame view (`dot11_frame_t.event_id`) so every frame observer can read
+it; the bounded per-row ring is `src/ev_cite.h`. A later session change
+with one stray frame keeps the reported release's citations, and a
+repeated sequence number cites nothing. [[pcap-export]] § Which alerts
+cite frames, [[jsonl-schema]] and [[alerts]] updated.
+
+## 2026-10-20 — #92 slice 4: flood and Action-frame rules cite their frames
+
+`AUTH_FLOOD`, `ASSOC_FLOOD`, `BTM_ABUSE` and `SA_QUERY_FLOOD` now cite
+the evidence-ring IDs of the frames they counted. Each tracker already
+kept one entry per frame; it now keeps that frame's id beside the
+timestamp, and the citation query walks the same window the count used.
+`BTM_ABUSE` cites only the Disassociation-Imminent Requests, the ones
+its threshold counts. [[pcap-export]] § Which alerts cite frames and
+[[alerts]] § Engine updated.
+
+## 2026-10-20 — #92 slice 4: beacon-sourced rules cite their frames
+
+`BEACON_FLOOD`, `EVIL_TWIN` (both pair branches and the attack chain)
+and `KARMA_AP` now cite evidence-ring IDs. The AP record carries a
+four-entry ring of its newest beacons (`beacon_ap_t.ev_ids`) and the
+frame that first carried each distinct SSID (`ssid_history_ev`); the
+new-BSSID ring keeps each arrival's first beacon. A twin pair cites
+both halves, the chain cites the twin plus the deauth flood, KARMA the
+SSID set. `EVIL_TWIN_PROXIMITY` and `SSID_CONFUSION` are not in this
+slice. [[pcap-export]] § Which alerts cite frames and [[alerts]]
+§ Engine updated.
+
+## 2026-10-20 — #92 slice 4: citation fixes from review
+
+`PM_FORGE` kept citing only PM=0 frames on a long run: the shared
+`src/ev_cite.h` ring ignored a re-push of an id it already held, so the
+one PM=1 Null behind a run of contradictions stayed the oldest entry and
+was the first evicted. A re-push now moves the id to newest, which keeps
+the sleep declaration in the list. `KARMA_AP` now cites the newest frame
+carrying each SSID instead of the first, which the evidence ring has
+long since evicted on a long-lived AP. The same-security `EVIL_TWIN`
+branch cites the half `twin_choose_sides()` accuses first, or the lower
+BSSID when nothing decides, instead of whichever half the signal sort
+put first. New tests seed stale frames outside the window for the four
+flood citation queries, and pin the deauth/disassoc ring id on a
+`QUEUE_EVICT` release through the capture callback. [[pcap-export]]
+§ Which alerts cite frames updated.
+
+## 2026-10-20 — #91 close-out: retune reason, acknowledged dwell, occupancy bench
+
+`set_channel()` returns the nl80211 ack's errno (negative) instead of
+`-1`; `linux_wifi_ack_result()` decodes the ack and is tested against
+hand-built `NLMSG_ERROR` bytes. The reason reaches the interface health
+strip (`retune-fail N EBUSY`) and `sensor_health` as the additive
+`chan_retune_last_errno` and `chan_retune_reason` ([[jsonl-schema]]).
+`chanhop_tick()` now only proposes; `chanhop_confirm_retune()` commits,
+so a refused retune accrues no visit, dwell or frame on the unreached
+channel and frames attribute to the confirmed one. `chanhop_service()`
+is the poll-loop body moved out of `main.c` and driven in tests through
+`tests/fake_platform.c` with injected `EBUSY` / `EINVAL` / `EPERM`. The
+`sensor_health` signature dropped the raw channel numbers and failure
+count, which made a hopping or refusing sensor emit every poll. `make
+bench` times seqnum correlation and the PNL union at full occupancy;
+the figures are in [[ring-buffers]] § Max-occupancy bench. Hop defaults
+unchanged.
+
+## 2026-10-20 — #91 review: `sensor_health` stops churning on one refused hop channel
+
+The close-out kept `chan_confirmed_ok` in the `sensor_health`
+change-only signature. With one `--hop` channel the driver always
+refuses (`EINVAL`), that bit flips twice a rotation, so the record went
+out on most polls for the life of the run. The signature now carries the
+sticky set of refusing rotation slots (`chan_refused_mask` on the state,
+published by `chanhop_service()`) and whether any retune was ever
+acknowledged, instead of the agreement bit; the emitted fields are
+unchanged ([[jsonl-schema]] § Cadence). A test drives
+`chanhop_service()` and the emitter together for 60 s and counts lines
+from the file, not from the 16 KiB `slurp()` window. A positive
+`set_channel()` return is now covered as `EIO`. `make bench` binaries
+moved under the per-config `build/<cfg>/bench/`.
