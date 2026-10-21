@@ -26,6 +26,7 @@
 - [[retention]]
 - [[inventory]]
 - [[ja3-fingerprinting]]
+- [[camera-detection]]
 
 **WiFi SIGINT**
 

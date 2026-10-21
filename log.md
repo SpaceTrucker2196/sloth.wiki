@@ -4405,3 +4405,50 @@ parameters are matched by name stem (`login`, `account`, `token`,
 `loginpas`); the alert detail's example path is the smallest anonymous
 path and carries no port, so slot order no longer moves the incident.
 The one-message-per-segment limit is now stated in the operator docs.
+
+## 2026-10-20 — #106 round 2: camera identity on the device record
+
+**Created pages**: [camera-detection.md](camera-detection) — the
+camera rules with their sources, and the join that puts their evidence
+on the device record.
+
+**Updated pages**: [index.md](index), [jsonl-schema.md](jsonl-schema),
+[sqlite-schema.md](sqlite-schema), [release-checklist.md](release-checklist),
+[cli-reference.md](cli-reference), [views-catalog.md](views-catalog),
+[alerts.md](alerts); source doc `docs/views/devices.md`.
+
+`src/camera_join.c` folds the camera rules' inputs onto `device_t`:
+`device_class` (`camera` / `camera-vendor`), `camera_vendor`,
+`camera_model` (ONVIF `name` + `hardware` scopes), `setup_mode` and a
+`cam_signal_mask`, joined on IP for the LAN signals and on MAC for the
+beacon ones, never a setup SoftAP's BSSID to a LAN IP. A camera heard on
+the LAN with no record for its IP gets an IP-only record (`Src` `C`, no
+MAC). The setup-SSID prefix table and the SSDP row test moved into
+`src/camera_vendor.c` so the rules and the join share them; no rule's
+behaviour changed. The Devices view gains a `Class` column (`CAMERA` /
+`CAM?`), flexing IP / Vendor / Name widths, and an `Enter` detail with
+the signal trail, ONVIF scopes, mDNS instances, SSDP `SERVER` and RTSP
+exposure. JSONL `device` gains five additive fields; `--db` goes to
+schema v6 with an in-place, add-column-only v5 → v6 migration, the first
+migration `db_open()` performs. Default-credential matching stays struck
+(#145).
+
+## 2026-10-20 — #106 round 2 review: when an IP is not a camera key
+
+**Updated pages**: [camera-detection.md](camera-detection),
+[cli-reference.md](cli-reference), [jsonl-schema.md](jsonl-schema),
+[sqlite-schema.md](sqlite-schema); source doc `docs/views/devices.md`.
+
+The LAN join now refuses two keys it could not stand behind. A row older
+than `camera.join_fresh_secs` (new `--tune` knob, 3600 s) is history on
+the trail, not a join — the ONVIF / SSDP / RTSP tables never age rows
+out, so a three-day-old camera row used to mark whichever host held that
+lease now. An IP two device records hold (two LANs on one subnet) joins
+neither. ONVIF and SSDP rows keep one source address per family, IPv4
+joining first and IPv6 only attaching, so a dual-stack camera stops
+flapping between its ARP record and an IP-only IPv6 twin. In `--db`,
+only the MAC-keyed beacon evidence stays sticky; the IP-joined bits,
+their class and the model follow the latest tick. The mDNS key is
+documented as the advertised A-record address, not a packet source. The
+Devices list mockup is now a real harness render, and the Hits cell
+stays inside five cells (`123k`).
