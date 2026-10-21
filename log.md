@@ -4577,3 +4577,44 @@ counts are labelled samples of one channel. `sensor_health` gains the
 wiki page lists the allowed and forbidden Ubertooth tools and flags,
 the jam-mode firmware global, and DISABLE_TX firmware, which sloth
 cannot detect.
+
+## 2026-10-21 — #144 slice 4: BLE detectors, the `[*]` view, `ble_device` / `ble_alert`
+
+**Updated pages**: [ble.md](ble), [ubertooth.md](ubertooth),
+[alerts.md](alerts), [cli-reference.md](cli-reference),
+[jsonl-schema.md](jsonl-schema), [views-catalog.md](views-catalog);
+new view doc `docs/views/ble.md`; new corpus documents
+`research/bluetooth/ble-spam-flood.md`,
+`research/bluetooth/ble-watchlist-categories.md`,
+`research/cve/2023-45866.md`.
+
+Rules over advertisements other devices broadcast, all WARN.
+`BLE_ADV_FLOOD` (T1499) gates on distinct addresses, rate and a payload
+key the BLE Spam tool's source documents, all three together, because
+no threshold has a cited basis; `BLE_HID_UNEXPECTED` (T1200) is a
+CVE-2023-45866-class precursor from Hak5 / Espressif public addresses or
+HID appearances on rotating random addresses; `BLE_WATCHLIST` (empty
+technique, cited-basis list) is row-driven and ships with no rows.
+Five `--tune` rows (`ble.*`). The AD parser now decodes Service Data
+(0x16) and keeps every 16-bit service UUID listed. `[*]` BLE is the
+first punctuation view key. `ble_device` and `ble_alert` are change-only
+with RSSI and counts bucketed; `evict_ble_flood` joins `sensor_health`.
+The stalk-grade CRIT is deferred: "non-resident" is undefined.
+
+## 2026-10-21 — #144 slice 4 review: fresh-address flood gate, settled change signatures
+
+**Updated pages**: [alerts.md](alerts), [ble.md](ble),
+[cli-reference.md](cli-reference), [jsonl-schema.md](jsonl-schema);
+`docs/views/alerts.md`, `docs/views/ble.md`,
+`research/bluetooth/ble-spam-flood.md`.
+
+`BLE_ADV_FLOOD` gate 1 counts **fresh** addresses (new to the key since
+the two windows before, in a window whose predecessor held traffic)
+instead of addresses present: 25 stable Fast Pair advertisers fired the
+old gate. The basis is the tool's `randomize_mac()` before each payload,
+re-read and quoted; the same read shows its Apple attacks keep one
+address per run, now stated as a gap. `ble_device` signs a sticky
+`pdu_mask` (new field) instead of the last PDU type, and keeps the first
+manufacturer pair; `ble_alert` signs the last closed window, not the one
+in progress, and gains `fresh_addrs`. The HID rotation form's first
+window is per sensor.
