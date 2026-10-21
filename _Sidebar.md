@@ -33,6 +33,7 @@
 - [[wifi-sigint]]
 - [[wifi-sigint-guide]]
 - [[non-ip-sensors]]
+- [[ble]]
 - [[mac-randomisation]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]

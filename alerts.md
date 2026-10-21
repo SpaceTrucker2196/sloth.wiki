@@ -5,6 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
+**Last updated**: 2026-10-21 (#144 slice 2: `BT_OWN_TRANSMIT`, the Bluetooth host's own transmissions).
 **Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
 **Last updated**: 2026-10-20 (#106 slice B: `CAM_RTSP_UNAUTH`, anonymous RTSP DESCRIBE).
 
@@ -381,6 +382,44 @@ the headline rules per tier:
   `ATTACK_PATH`, `WPS_PIN_BRUTE`, `WPS_PBC_RACE`,
   `WPS_PIXIE_LIKELY_SUCCESS`
 
+### Own operational state
+
+These rules report on sloth's own sensor rather than on the network, and
+each carries an empty ATT&CK technique for that reason (the first form of
+the exemption in `agents/AGENTS.md`, *Detectors cite their sources*):
+
+| Kind | Sev | Fires on |
+|---|---|---|
+| `NO_MONITOR_MODE` | WARN | interfaces seen, none in monitor mode — the 802.11 views will be empty |
+| `BT_OWN_TRANSMIT` | WARN | the Bluetooth host controller sloth listens through (`--bt-monitor`, or a DLT 254 replay) was told by the host stack to transmit and is still on, or was told within 120 s: an LE scan configured or enabled **active** (it sends SCAN_REQ), Inquiry or Periodic Inquiry, legacy / extended / periodic advertising enabled, LE or BR/EDR Create Connection, Remote Name Request, or Write Scan Enable with inquiry or page scan on (#144 slice 2) |
+
+`BT_OWN_TRANSMIT` is **bucketed, not latched**, on two clocks. The
+persistent kinds — advertising (legacy, extended, periodic), inquiry or
+page scan, periodic inquiry, and an LE scan enabled under active
+parameters — stay on the air from their enable to their disable, so
+each controller holds them **on/off**: they are re-asserted for as long
+as they are on, however old the enable, and end at the matching disable
+(Advertising Enable = 0, Write Scan Enable with both scans off, Exit
+Periodic Inquiry Mode, Scan Enable = 0), at Reset, or at DEL_INDEX. The
+one-shot kinds (Inquiry, the connects, Remote Name Request) are
+re-asserted while their command arrived within `BT_TX_RECENT_SECS`
+(120 s). A kind fires while either holds and resolves through the normal
+quiet period once neither does. **One incident per transmission kind**
+(`bttx:<kind>`), each on its own clock, so two kinds inside the window
+are two incidents. sloth sends no HCI or MGMT command itself; what fires
+here is the operator's own stack, and MISSION §2's Bluetooth paragraph
+is what makes it a finding. The finding's view of the host is limited to
+what crosses the monitor channel since sloth opened it: a controller
+already transmitting before then is not seen until the host next
+commands it or resets it (`ble_own_tx_baseline` = `1` once a Reset of
+every controller has been seen), a command the controller then rejects
+still counts, and a transmission a controller makes on its own without
+a host command is not seen. `sensor_health` carries the same state as
+`ble_own_tx_on` (on now), `ble_own_tx_asserted` (what the rule fires
+on), `ble_own_tx` / `ble_own_tx_kind` (the newest command), and the scan
+configuration
+as `ble_scan_mode` / `ble_scan_filter`. → [[ble]]
+
 ### Multi-Link rules keyed by BSSID (#104)
 
 | Kind | Sev | Fires on |
@@ -466,6 +505,8 @@ Three edges, found in review:
   (`<43 x a>.control.verkada.com.evil.example` stores as a Verkada
   host). The parsers flag a stored name shorter than the wire name
   (`qname_trunc`, `host_trunc`), and both rules skip it.
+  `THREAT_DOMAIN` skips `qname_trunc` rows the same way since #152
+  (see [[threat-intel]]).
 - **One name per incident.** The detail carries the smallest name the
   host used for the vendor across the ring, not each row's, so two
   names under one key do not turn the incident into an `alert.update`
@@ -496,7 +537,7 @@ below) are on the same list for a posture or a heuristic shape rather
 than an exposure, and that list in the test named below is the authority — this
 page said "three" while it held five.
 
-This is not the `NO_MONITOR_MODE` case, which has no source to cite at
+This is not the `NO_MONITOR_MODE` (or `BT_OWN_TRANSMIT`) case, which has no source to cite at
 all. These have sources, they are just not ATT&CK IDs, and
 `tests/test_research_corpus.c ::
 test_uncitable_kinds_with_a_real_basis_are_still_cited` names each kind
@@ -538,7 +579,10 @@ already keeps against `src/camera_vendor.c` (embedded, #145 ruling 8):
   vendor. M-SEARCH is the asker's want and is skipped.
 - **`CAM_SETUP_OUI`** — a beaconing BSSID in a camera vendor's IEEE
   MA-L block, compared with the U/L bit masked; a match on a locally
-  administered address carries `randomized-local` in the detail.
+  administered address carries `randomized-local` in the detail. A
+  mixed-vendor block (Ubiquiti, TP-Link, Wyze; #155) fires only beside a
+  camera setup SSID on the same BSSID, says `mixed vendor` in the
+  detail, and never matches a locally administered address.
 
 All three WARN on first sighting with one alert per identity and a
 rising count: per advertised DNS-SD service instance (a camera that
@@ -547,10 +591,13 @@ SSDP device UUID with one detail however many rows it announces, and
 per BSSID. They corroborate and never confirm: an OUI names who the IEEE
 assigned the block to and a SERVER string is the firmware's own claim,
 so each detail says what was and was not observed. Sources, and what was
-considered and left out (Ubiquiti, TP-Link, Wyze; unregistered mDNS
-types), in `research/papers/camera-vendor-identity.md`. Leaving Ubiquiti
-out means #106's Case B (`B6:FB:E4` expected to fire as `ubiquiti`)
-does not fire by design; that deviation awaits an owner ruling on #106.
+considered and left out (unregistered mDNS types among them), in
+`research/papers/camera-vendor-identity.md`. Ubiquiti, TP-Link and Wyze
+are in the table since the owner's 2026-10-21 ruling on #106, as
+mixed-vendor rows: a prior for the device classifier, not a finding on
+their own ([[camera-detection]], `research/papers/camera-router-role.md`).
+#106's Case B (`B6:FB:E4`, a locally administered address) still does
+not fire: a mixed row never matches one.
 The camera rules' evidence is also folded onto the device record
 and shown as a `CAMERA` row on `[g]` Devices; how, and on which keys,
 is [[camera-detection]].

@@ -4456,3 +4456,95 @@ stays inside five cells (`123k`).
 ## 2026-10-21 — Charter widened to Bluetooth and BLE; migration path by design
 
 Owner rulings of 2026-10-21. MISSION §1 now covers Bluetooth Classic (BR/EDR) and Low Energy, read from the host HCI controller or an Ubertooth; §2 rule 1 holds Bluetooth to the same no-injection rule (no inquiry, no active scan, no connection or GATT read, no advertising, no Ubertooth transmit or jamming mode). Schema changes now always ship a chained, value-preserving migration from the previous version (src/db.h, [[sqlite-schema]], agents/AGENTS.md); only a file from a newer build is refused.
+
+## 2026-10-21 — #152: THREAT_DOMAIN does not match a cut DNS name
+
+**Updated pages**: [threat-intel.md](threat-intel),
+[alerts.md](alerts), [ja3-fingerprinting.md](ja3-fingerprinting);
+source doc `docs/views/alerts.md`.
+
+`rule_threat_domain` now skips `dns_log` rows flagged `qname_trunc`, the
+guard `SURV_DNS` gained in d54110e: the stored 63-byte prefix of
+`<43 x a>.malware.testing.com.evil.example` used to raise a CRIT for an
+IOC domain nobody queried. [[threat-intel]] gains a table of every rule
+that matches a `dns_log` or `tls_log` name against a table and its
+status, and drops the SNI and HTTP `Host:` triggers it listed — they
+were never implemented.
+## 2026-10-21 — #155: telling a camera from a router on a mixed-vendor OUI
+
+**Updated pages**: [camera-detection.md](camera-detection),
+[alerts.md](alerts), [jsonl-schema.md](jsonl-schema),
+[sqlite-schema.md](sqlite-schema); source docs `docs/views/devices.md`,
+`docs/views/alerts.md`; research `research/papers/camera-router-role.md`
+(new), `research/papers/camera-vendor-identity.md`.
+
+Owner ruling on #106: Ubiquiti, TP-Link and Wyze go in the OUI table, as
+314 mixed-vendor rows verbatim from the registry snapshot. A mixed match
+is a vendor name and a +1 prior, never a class and never `CAM_SETUP_OUI`
+alone (only beside a camera setup SSID), and never matches a locally
+administered address. The device classifier scores RTSP `DESCRIBE`
+answered with `application/sdp` (+2) as the one deciding signal — a mixed
+block reads `camera-vendor` at score >= 3 with it — and vetoes on a DHCP
+server (BOOTREPLY from UDP 67 or option 54; `dhcp_snoop()` now takes the
+packet source), a Router Advertisement with lifetime > 0, and a DNS
+responder to >= 2 LAN clients, making a mixed block `not-camera`. Camera
+evidence meeting a veto is a conflict, shown (`CONFL!`) and not resolved.
+DHCP options 55 / 60 are kept and shown, never scored. Dropped by the
+fact-check: an RTP-source signal, an uplink-ratio score, an AP veto. On a
+switched port most mixed-vendor devices read unclassified; the page says
+why. New `lan_role` table (`evict_lan_role`); JSONL `device` gains six
+fields; `--db` schema v7 with a v6 → v7 step, and the steps now chain.
+
+## 2026-10-21 — #155 review: limits and presentation
+
+**Updated pages**: [camera-detection.md](camera-detection),
+[jsonl-schema.md](jsonl-schema); source doc `docs/views/devices.md`.
+
+`not-camera` is documented as resting on router-role frames any LAN host
+can forge (an option-54 REQUEST, a BOOTREPLY from UDP 67, an RA with a
+chosen SLLA), so it is not evidence of absence. On a mixed-vendor record
+that no class calls a camera the Devices detail prints `Vendor ...
+(mixed-vendor block; not a camera claim)` instead of `Camera vendor`;
+`camera_vendor` in JSONL and `--db` keeps its name and is read beside
+`device_class`. The score floor is noted as implied by the two required
+bits, and the issue's two uplink statements as unresolved.
+## 2026-10-21 — #144 slice 2: the Bluetooth host source over the HCI monitor channel
+
+**New page**: [ble.md](ble). **Updated pages**:
+[cli-reference.md](cli-reference), [jsonl-schema.md](jsonl-schema),
+[alerts.md](alerts), [non-ip-sensors.md](non-ip-sensors),
+[research-corpus.md](research-corpus), [index.md](index); source
+doc `docs/views/alerts.md`.
+
+`--bt-monitor` opens libpcap's `bluetooth-monitor` (DLT 254) before the
+privilege drop and decodes an allow-list: NEW_INDEX, single-report LE
+Advertising Reports, and the host's own scan, advertise and connect
+commands. Multi-report events are refused whole and counted; extended
+reports are counted, not decoded. Nothing read off the channel is
+written verbatim anywhere, because link keys and LTKs cross it. Raw
+`bluetoothN` devices are refused on every path, including the IP
+capture's first-device fallback. New sensor kind `ble`, the
+`ble_device` eviction tally, a Bluetooth block appended to
+`sensor_health`, a DLT 254 `--replay` route, and `BT_OWN_TRANSMIT`, an
+own-operational-state finding (no technique, the `NO_MONITOR_MODE`
+form) for a host stack that makes the controller transmit, bucketed by
+recency.
+
+Review pass, same slice. The finding now tracks **on/off state per
+controller** for the kinds that stay on the air — advertising (legacy,
+extended, periodic), inquiry / page scan, periodic inquiry, and an LE
+scan enabled under active parameters — and ends each at its disable,
+Exit Periodic Inquiry Mode, Reset or DEL_INDEX, rather than going quiet
+120 s after the enable while the controller kept transmitting. Each kind
+keeps its own clock, so two kinds inside the window are two incidents.
+LE Set (Extended) Scan Enable under active parameters is itself counted
+as an active-scan transmission. `ble_own_tx` = `never` is documented as
+"no transmit command seen since the channel opened", with
+`ble_own_tx_on`, `ble_own_tx_asserted` and `ble_own_tx_baseline` (a
+Reset seen on every controller) appended to `sensor_health`, and the
+passive-scan procedure power-cycles the adapter under sloth to reach a
+complete baseline. `ble_controllers` counts primary controllers present
+now (DEL_INDEX decrements it, AMP is not counted); the accounting bucket
+it used to double as is `ble_index_records`. The own-state exemption set
+is pinned in `tests/test_research_corpus.c ::
+test_own_state_kinds_are_named`.
