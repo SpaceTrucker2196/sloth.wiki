@@ -4622,3 +4622,46 @@ window is per sensor.
 ## 2026-10-21 — slothweb spec committed
 
 `docs/web-ui-spec.md` is the #102 spec (2026-09-30 draft) with a header recording the rulings made since: localhost-only allow-list first, read-only, no active reverse DNS, SQL box behind a default-off flag, system fonts, generated OUI table, in-tree `web/`. Milestones become child issues; #102 is the tracker.
+
+## 2026-10-21 — slothweb W0 (#157): allow list and refusals, no routes
+
+**Created pages**: [slothweb.md](slothweb). **Updated pages**:
+[index.md](index). New `web/README.md`.
+
+`web/` gains the `slothweb` binary (`make web`, `make web-test`; not in
+`make embedded`, no `src/` file linked). Loopback-only bind by default
+on `127.0.0.1:8770`; `--web-allow-remote` gates a non-loopback bind or
+`--web-allow` entry and is announced on stderr; `--strict` refuses both.
+Peers outside the allowed-peer list are closed at accept() and counted.
+Every GET/HEAD is 404, every other method 405, a header block over 8 KB
+431; idle and slow clients time out on an absolute budget. slothweb's
+flags are documented in `web/README.md`, not in [cli-reference.md](cli-reference),
+which is sloth's own parser.
+
+## 2026-10-21 — slothweb M0 (#158): embedded page, /api/health, SSE tick
+
+**Updated pages**: [slothweb.md](slothweb). Updated `web/README.md`.
+
+Three routes behind W0's allow list: `/` serves one page (`web/ui/`
+assembled by `web/tools/embed.c` into `build/web/web_assets.c` at build
+time, not committed) with an ETag and `304`; `/api/health` is JSON whose
+socket and database fields are already present as `"none"`/`null`;
+`/events` is Server-Sent Events with a 1 s `tick` counter, a 15 s `: ping`,
+a 24-stream cap (`503`) and a drop at 64 KB unsent. The page's CSP is
+`default-src 'none'` plus the SHA-256 of its one inline style and one
+inline script, the font is the system monospace stack, and a test checks
+the served bytes for any URL or external font, style or script
+reference. `405` for every writing method is unchanged on every route.
+
+## 2026-10-21 — slothweb M0 (#158): Host check, stream tests
+
+**Updated pages**: [slothweb.md](slothweb). Updated `web/README.md`.
+
+Review of M0. A routed request whose `Host` is not `localhost` or an IP
+literal is now `421`, closing DNS rebinding before M1 puts sensor data on
+the stream; no `Host`, or two, is `400`. Accepted sockets get
+`TCP_NODELAY` (spec §10.2). New tests pin the stream behaviour that was
+claimed but unguarded: the first tick at once, a departing client seen
+on the read path, the drop at exactly the 64 KB backlog, and the
+`SO_SNDBUF` cap; a compile-time check keeps the output buffer at least
+as large as the drop threshold. `--help` no longer describes W0.
