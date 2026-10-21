@@ -36,6 +36,7 @@
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
+- [[regulatory-table]]
 - [[research-corpus]]
 - [[captive-portal]]
 - [[fragattacks]]

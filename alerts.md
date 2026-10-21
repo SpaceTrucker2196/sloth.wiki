@@ -5,7 +5,8 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-10-20 (#82: the two Pixie-Dust rules; what they do not see).
+**Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
+**Last updated**: 2026-10-20 (#106 slice B: `CAM_RTSP_UNAUTH`, anonymous RTSP DESCRIBE).
 
 ---
 
@@ -371,7 +372,8 @@ Three tiers, yellow → orange → red, with cross-panel coloring (see
 The full table lives in [`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md);
 the headline rules per tier:
 
-- **LOW**: `PORT_SCAN`, `NXDOMAIN_BURST`, `PROBE_FLOOD`, `SURV_DNS`
+- **LOW**: `PORT_SCAN`, `NXDOMAIN_BURST`, `PROBE_FLOOD`, `SURV_DNS`,
+  `COUNTRY_ABSENT`, `DFS_MASKING` (both WARN on corroboration)
 - **WARN**: `DEAUTH_FLOOD`, `BEACONING`, `DGA_DOMAIN`, `WEAK_TLS`,
   `SURV_CLOUD_SNI`
 - **CRIT**: `THREAT_DOMAIN`, `THREAT_IP`, `ARP_SPOOF`, `ROGUE_DHCP`,
@@ -479,17 +481,19 @@ Full row, including the false-positive cases, in
 `research/papers/surveillance-vendor-endpoints.md`.
 ### Exposure rules — no ATT&CK technique, on purpose
 
-`OPEN_SETUP_AP` (#80), `CAM_WS_DISCOVERY` (#106 slice 1) and
-`CAM_SETUP_SSID` (#106 slice 2) return `""` from `alert_technique()`
+`OPEN_SETUP_AP` (#80), `CAM_WS_DISCOVERY` (#106 slice 1),
+`CAM_SETUP_SSID` (#106 slice 2) and the three camera-identity rules
+below (#106 slice A) return `""` from `alert_technique()`
 while still carrying a cited basis. What they report is a third
 party's device exposing itself — an unconfigured SoftAP, a camera
 announcing itself over unauthenticated multicast, a camera still in
 setup mode. **Nobody has to be present for any of them to fire**, so
 assigning T1046, T1669 or T1557 would claim an adversary step sloth did
 not observe. They are not the whole set of cited-but-techniqueless
-kinds: `SURV_CLOUD_SNI` and `SURV_DNS` (#105, above) and `TPC_ABSENT_HIGH_BAND` (#101,
-[[wifi-sigint]]) are on the same list for a posture rather than an
-exposure, and that list in the test named below is the authority — this
+kinds: `SURV_CLOUD_SNI` and `SURV_DNS` (#105, above), `TPC_ABSENT_HIGH_BAND` (#101,
+[[wifi-sigint]]) and `COUNTRY_ABSENT` / `DFS_MASKING` (#101 slice A,
+below) are on the same list for a posture or a heuristic shape rather
+than an exposure, and that list in the test named below is the authority — this
 page said "three" while it held five.
 
 This is not the `NO_MONITOR_MODE` case, which has no source to cite at
@@ -504,6 +508,79 @@ EZVIZ's AP-mode network are WPA-protected with a key printed on the
 device label, so an OPEN gate would make the most common camera case
 undetectable; the rule reports the provisioning state and records the
 encryption in the detail instead. See the full row in
+[`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md).
+
+### Regulatory heuristics (#101 slice A)
+
+Two kinds in `src/alerts/rules_regulatory.c`, both labelled
+**heuristic** in their detail text because no advisory backs either
+(the issue says so for both):
+
+| Kind | Sev | Fires on |
+|---|---|---|
+| `COUNTRY_ABSENT` | LOW / WARN | a 5 GHz AP (band from `ap_band_label()`) whose beacons have never carried a Country element — IEEE 802.11d, now 802.11-2020 §9.4.2.8. Ungated: a missing domain claim is worth seeing on any AP. WARN when the BSSID is designated, or the SSID is designated from a BSSID that is not. Needs 60 s and 3 beacons of observation, and states those floors rather than live counters so the change signature stays still; suppressed for `phy == "legacy"` and 6 GHz. A malformed element is named as such, not as absent. |
+| `DFS_MASKING` | LOW / WARN | a BSSID not in the session's RF baseline whose `first_seen_channel` is a DFS channel per [[regulatory-table]], with no CSA naming that channel from the same BSSID, or from an SSID peer that was then itself heard on that channel (a forged peer CSA — the #63 lure — does not excuse the newcomer while the real AP stays put). Only CSAs with addr2 == addr3 count. A rebooted legitimate AP looks the same, so LOW; WARN only when the AP carries a designated SSID from an undesignated BSSID, or is the twin half of an evil-twin episode (the real half stays LOW). Inert before the baseline. |
+
+Sources: `research/ieee/802.11d-country-element.md`,
+`research/regulatory/dfs-15.407-en301893.md`. Full rows in
+[`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md).
+### Camera identity: mDNS, SSDP, OUI (#106 slice A)
+
+Three more on the same exposure list, each reading a table sloth
+already keeps against `src/camera_vendor.c` (embedded, #145 ruling 8):
+
+- **`CAM_MDNS_SERVICE`** — a DNS-SD service type IANA registers for
+  camera video (`axis-video`, `cctv`), or `rtsp`, which the detail
+  reports as a protocol rather than a camera. Vendor-specific types
+  nobody registered or documented are not matched.
+- **`CAM_SSDP_DEVICE`** — a NOTIFY for UPnP `DigitalSecurityCamera:1`,
+  or `Basic:1` only when the SERVER product token names a camera
+  vendor. M-SEARCH is the asker's want and is skipped.
+- **`CAM_SETUP_OUI`** — a beaconing BSSID in a camera vendor's IEEE
+  MA-L block, compared with the U/L bit masked; a match on a locally
+  administered address carries `randomized-local` in the detail.
+
+All three WARN on first sighting with one alert per identity and a
+rising count: per advertised DNS-SD service instance (a camera that
+advertises both `_axis-video._tcp` and `_rtsp._tcp` is two alerts), per
+SSDP device UUID with one detail however many rows it announces, and
+per BSSID. They corroborate and never confirm: an OUI names who the IEEE
+assigned the block to and a SERVER string is the firmware's own claim,
+so each detail says what was and was not observed. Sources, and what was
+considered and left out (Ubiquiti, TP-Link, Wyze; unregistered mDNS
+types), in `research/papers/camera-vendor-identity.md`. Leaving Ubiquiti
+out means #106's Case B (`B6:FB:E4` expected to fire as `ubiquiti`)
+does not fire by design; that deviation awaits an owner ruling on #106.
+### Anonymous RTSP — `CAM_RTSP_UNAUTH` (#106 slice B)
+
+`src/rtsp_snoop.c` reads RTSP on TCP 554 and 8554 (RFC 2326, RFC 7826
+§10.2) and pairs each `DESCRIBE` with its response by CSeq, per
+connection (RFC 7826 §18.20). A `200` to a `DESCRIBE` that carried no
+`Authorization` header, on a connection with no earlier `401`, is
+recorded as anonymous for that (server, port, path); the rule raises one
+WARN per server IP with the distinct-path count in the detail. It
+corroborates anonymous stream access and does not confirm it: SETUP or
+PLAY may still be authenticated, the server may filter by address, and
+the device need not be a camera.
+
+Segments are not reassembled: only the first RTSP message in each TCP
+segment is read, so a DESCRIBE pipelined behind another in one segment
+is missed. A DESCRIBE whose header block does not end (empty line) in
+its segment is dropped rather than counted anonymous, because its
+`Authorization` header may be in the next one. The detail's example path
+is the smallest of the server's anonymous paths, so only a new path or a
+stream-table eviction moves the incident.
+
+What it never does: read an `Authorization` value, keep URL userinfo or
+a credential-shaped parameter — `user=`, `password=`, `loginuse=` /
+`loginpas=`, `account=`, `token=`, `auth=` and other names on those
+stems (such a request is not tracked), or
+compare anything against a default-credential list — the issue's
+`camera_default_creds.csv` was dropped by the #145 ruling and the
+`src/cleartext_creds.h` guardrail stands. Same exposure position as
+`CAM_WS_DISCOVERY`: no ATT&CK technique, a cited basis
+(`research/rfc/2326-7826-rtsp.md`), named on the list in
+`test_uncitable_kinds_with_a_real_basis_are_still_cited`. Full row in
 [`docs/views/alerts.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/alerts.md).
 
 ### Tunable thresholds (#82)

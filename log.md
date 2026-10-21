@@ -4300,3 +4300,108 @@ includes gap and Beacon Interval rebases. The unsourced "probably not
 one AP" sentence is removed from [[attack-hardware-fingerprints]]. The
 not-measured hint now names monitor mode and consecutive beacons rather
 than the TSF, which every beacon carries (802.11-2020 §9.4.1.10).
+
+## 2026-10-20 — #101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`, and the regulatory channel table
+
+Two new alert kinds and a new page. `COUNTRY_ABSENT` (LOW, WARN when it
+touches a designated BSSID or SSID) fires on a 5 GHz AP that has sent
+no Country element (IEEE 802.11d, now 802.11-2020 §9.4.2.8), with the
+same time-and-beacons observation floor as `TPC_ABSENT_HIGH_BAND`; its
+detail calls itself a heuristic with no advisory. `DFS_MASKING` (LOW,
+WARN on outside corroboration) fires on a BSSID absent from the RF
+baseline whose `first_seen_channel` — new on `beacon_ap_t`, set once on
+insert — is a DFS channel with no CSA from it or an SSID peer leading
+there. Its DFS set comes from the new compiled-in table
+`src/reg_table.c` (FCC 47 CFR 15.407, ETSI EN 301 893 V2.1.1, dated
+2026-10-20, labelled heuristic), documented on the new
+[[regulatory-table]] page. Both have empty techniques and are on the
+cited-without-technique list in `tests/test_research_corpus.c`, with
+`research/ieee/802.11d-country-element.md` and
+`research/regulatory/dfs-15.407-en301893.md` as their sources.
+
+## 2026-10-20 — #101 slice A review: citations corrected, CSA lure closed, signature stilled
+
+The FCC channel availability check is cited as 47 CFR 15.407(h)(2)(ii)
+("Channel Availability Check Time"), not as FCC KDB 905462 D02: the 60 s
+is in the section itself. The ETSI values are cited as EN 301 893 §4.2.6
+with the numbers from Annex D Table D.1. U-NII-3 is (a)(3)(i); (a)(3)
+now also covers U-NII-4, still untabulated. `DFS_MASKING` no longer
+accepts a CSA from an SSID peer as an excuse unless the CSA's addr2
+equals its addr3 and the peer was then heard on the target channel: a
+CSA forged in the real AP's name (the #63 lure) used to suppress the
+finding in exactly the case it exists for. Its WARN escalation now
+reads only the twin half of an evil-twin episode; the half the twin
+rules judged real stays LOW. `COUNTRY_ABSENT` states its observation
+floors instead of live seconds and beacon counts, which had made every
+tick a new observation and an `alert.update` every 60 s per AP. See
+[[regulatory-table]] and [[alerts]].
+## 2026-10-20 — #101 slice B: 6 GHz regulatory claims, `REG` column, `wifi_regulatory`, power delta
+
+`src/reg_6g.c` parses the HE 6 GHz Operation Information's Regulatory
+Info subfield (802.11ax-2021 §9.4.2.249) and the Transmit Power
+Envelope element (tag 195, §9.4.2.161), retained per BSSID beside the
+802.11d/h envelope. The `[b]` list gains a `REG` column that takes the
+width the fixed columns leave; the detail screen gains a `REGULATORY`
+block with the observed-vs-claimed power delta, shown as an observation
+with its free-space / 0 dBi assumption stated and never as an alert.
+New change-only JSONL record `wifi_regulatory` ([[jsonl-schema]]).
+Documented in [[wifi-sigint]] and `docs/views/beacons.md`.
+
+## 2026-10-20 — #101 slice B review fixes
+
+The `REG` column is dropped below 136 columns instead of forcing its
+4-cell floor and wrapping rows that fit without it. The power delta is
+highlighted only past a 10 dB margin (the ±5 dB TPC Report tolerance of
+802.11-2020 §9.4.2.16 plus typical receive gain); a smaller excess is
+printed uncoloured. The JSONL change cache is now 8-way set-associative
+over 4096 slots, so two live keys sharing a slot no longer evict each
+other and re-emit every tick ([[jsonl-schema]] is unchanged: same
+records, fewer duplicates). Documented in [[wifi-sigint]] and
+`docs/views/beacons.md`.
+## 2026-10-20 — #106 slice A: camera identity from mDNS, SSDP and the transmitter OUI
+
+Three new WARN kinds, each on the empty-technique exposure list and each
+reading a table sloth already keeps against the new embedded
+`src/camera_vendor.c`. `CAM_MDNS_SERVICE` matches DNS-SD types IANA
+registers for camera video (`axis-video`, `cctv`) plus `rtsp`, reported
+as a protocol rather than a camera. `CAM_SSDP_DEVICE` matches a NOTIFY
+for UPnP `DigitalSecurityCamera:1`, or `Basic:1` only with a
+camera-vendor SERVER product token; `ssdp_device_t` gains `server`,
+kept across a byebye. `CAM_SETUP_OUI` matches a beaconing BSSID in a
+camera vendor's IEEE MA-L block with the U/L bit masked, and carries
+`randomized-local` when that bit was set. Sources in
+`research/papers/camera-vendor-identity.md`; [[alerts]] has the summary.
+
+## 2026-10-20 — #106 slice A review fixes
+
+`CAM_SSDP_DEVICE` now fires once per device UUID per tick: one camera's
+DSC:1 and Basic:1 rows, or one UUID from two addresses, used to fire
+alternating details and climb observations and `alert.update` events
+with time. The OUI table is pinned to a digest of the registry's names
+so the provenance check runs on hosts without ieee-data. [[alerts]]
+says "one alert per identity" and spells out the per-service-instance
+mDNS keying; the Ubiquiti departure from #106 Case B is marked as
+awaiting an owner ruling.
+## 2026-10-20 — #106 slice B: `CAM_RTSP_UNAUTH`, anonymous RTSP DESCRIBE
+
+New passive observer `src/rtsp_snoop.c` reads RTSP/1.0 (RFC 2326) and
+RTSP/2.0 (RFC 7826) on TCP 554 and 8554 and pairs each DESCRIBE with its
+response by CSeq, per connection (RFC 7826 §18.20). A 200 to a DESCRIBE
+that carried no `Authorization` header, on a connection with no earlier
+401, is recorded as anonymous for that (server, port, path); the new
+`CAM_RTSP_UNAUTH` rule raises one WARN per server IP with the
+distinct-path count. It corroborates and does not confirm. No credential
+is read, stored or compared: an `Authorization` header is presence-only
+and a Request-URI with userinfo or a `user=` / `password=` parameter is
+not tracked. Two eviction kinds, `rtsp_exchange` and `rtsp_stream`,
+join the `sensor_health` breakout. Basis: `research/rfc/2326-7826-rtsp.md`;
+see [[alerts]].
+
+Review follow-up, same day: a DESCRIBE whose header block does not end
+in its TCP segment is now dropped instead of counted anonymous (its
+`Authorization` may be in the next segment); credential-shaped URL
+parameters are matched by name stem (`login`, `account`, `token`,
+`auth` join `user` / `pass` / `pwd`, covering Foscam's `loginuse` /
+`loginpas`); the alert detail's example path is the smallest anonymous
+path and carries no port, so slot order no longer moves the incident.
+The one-message-per-segment limit is now stated in the operator docs.
