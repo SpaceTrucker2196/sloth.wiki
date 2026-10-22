@@ -5,8 +5,12 @@ page tracks what has shipped; the design is
 [`docs/web-ui-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-ui-spec.md), whose rulings table
 overrides its body.
 
-**Summary**: slothweb is at M1 (#159) on top of M0 (#158) and W0
-(#157). M1 reads sloth's data socket (`--socket`, default
+**Summary**: slothweb is at M2 (#160) on top of M1 (#159), M0 (#158)
+and W0 (#157). M2 derives the spec §5.1 metrics from the records M1
+decodes, rolls them into 10 s, 1 min and 1 h buckets (sum, count, min,
+max), keeps them in its own `slothweb.db` (never `sloth.db`), serves
+them as `/api/series`, and draws the Activity view's band chart and
+small multiples. M1 reads sloth's data socket (`--socket`, default
 `unix:/run/sloth/sloth.sock`) on its own thread with a capped
 reconnect back-off, decodes each JSONL line with a strict bounded
 reader that treats every byte as untrusted, keeps a live state (record
@@ -24,15 +28,18 @@ tick counter. Every method other than `GET`/`HEAD` is `405` on every
 path, a header block over 8 KB `431`, and idle or slow clients time out
 on an absolute budget.
 
-**Sources**: `web/README.md`, `web/src/web_ingest.c`, `web/src/web_jsonl.c`,
+**Sources**: `web/README.md`, `web/src/web_metrics.c`, `web/src/web_rollup.c`,
+`web/src/web_store.c`, `web/src/web_tsdb.c`, `web/src/web_series.c`,
+`web/src/web_ingest.c`, `web/src/web_jsonl.c`,
 `web/src/web_live.c`, `web/src/web_json.c`, `web/src/web_acl.c`, `web/src/web_config.c`,
 `web/src/web_http.c`, `web/src/web_routes.c`, `web/src/web_server.c`,
 `web/src/main.c`, `web/ui/*`, `web/tools/embed.c`, `web/tests/*.c`,
 `Makefile` (`web`, `web-test`, `cppcheck`), `docs/web-ui-spec.md`,
 `src/jsonl.c` (`jsonl_emit_devices()`, `jsonl_emit_state_snapshots()`),
-issues #102, #157, #158 and #159.
+`src/db.c` and `src/secure_file.c` (the open and migration rules M2
+re-implements), issues #102, #157, #158, #159 and #160.
 
-**Last updated**: 2026-10-21.
+**Last updated**: 2026-10-22 (M2, #160).
 
 ---
 
@@ -41,9 +48,9 @@ issues #102, #157, #158 and #159.
 slothweb is a consumer of sloth, never part of it. It is built by
 `make web`, tested by `make web-test`, and is not in `make`, `make
 embedded` or the `sloth` binary. No `src/` file is compiled into it and
-nothing in `src/` references `web/`. W0 links libc and pthreads; the
-spec allows `libsqlite3` later, which `WITH_SQLITE` already links, and
-nothing beyond it.
+nothing in `src/` references `web/`. It links libc and pthreads, and
+`libsqlite3` when built with `WITH_SQLITE=1` (the default, the same
+switch sloth uses); `make web WITH_SQLITE=0` builds it without a store.
 
 The charter basis is `MISSION.md` §2 rule 1: an optional service may
 use the network from the host, and a local HTTP surface is in scope.
@@ -58,7 +65,8 @@ resolves a name (its bind address included) and never writes to
 | W0: allow list and refusals, no routes | #157 | shipped |
 | M0: embedded page, `/api/health`, SSE tick | #158 | shipped |
 | M1: data-socket client, live state, `/api/live`, Overview | #159 | shipped |
-| M2 to M6 (series, baselines, devices, Wi-Fi, flows) | children of #102 | not started |
+| M2: rollups, `slothweb.db`, `/api/series`, Activity view | #160 | shipped |
+| M3 to M6 (baselines, devices, Wi-Fi, flows) | children of #102 | not started |
 
 ## W0: the access boundary before any route
 
@@ -287,6 +295,120 @@ records/s, sensor health) fed by the 1 s `tick` event, the latest alerts
 from `/api/live` every 5 s, and a ticker of the last 50 records fed by
 `record` events (at most 20 per tick, spec §7.1), which can be paused.
 
+## M2: time series
+
+M2's acceptance (spec §12) is that after an hour of running the 24 h
+chart shows the last hour at 10 s resolution and the store is under
+5 MB. The route and flag reference is in `web/README.md`; what follows
+is the design.
+
+### Metrics
+
+Every §5.1 metric has a source sloth writes today, so none was left
+out. Three are adapted to what the stream actually carries:
+`dns.nxdomain` is keyed by the record's `src`, which on a response is
+the resolver (sloth's `dns` record names no client for an answer);
+`wifi.ctrl_total` is sloth's running per-channel total, so it is a
+counter of deltas rather than the spec's gauge; and `dev.present` counts
+a MAC as present only when the record's `last_seen` is within the last
+10 s, since sloth re-sends a table row every pass for as long as it
+keeps it.
+
+Keys are canonical forms checked by type (a MAC, an IP written back by
+`inet_ntop()`, an interface name, a channel with a `6g` prefix on
+6 GHz, an alert type number), so nothing a peer wrote becomes a key
+verbatim. Counters that sloth reports as running totals become deltas
+per row, floored at zero; the first sight of a row on a connection is a
+baseline unless the row's own `first_seen` is no earlier than the
+connection's first record, so a reconnect is not one enormous burst.
+Bucketing uses slothweb's clock, never a record's `ts`.
+
+### Tiers and bounds
+
+10 s for 24 h, 1 min for `--web-retain-days` (30), 1 h for 400 days,
+each bucket with sum, count, min and max. Keys are bounded per class:
+`--web-max-keys` device MACs (512) and half that many host IPs, least
+recently seen out first, evictions counted on `/api/health`;
+interfaces (32), channels (64) and alert types (128) each have a class
+sized from sloth's own bounds; global metrics are always kept. Those
+three come from catalogues no peer can churn, so their keys count as
+established from the first sample: a one-off alert type has its minute
+and hour rows written when they end. Device and host keys are judged
+on the key's whole life: until a key's samples span a minute its 1 min
+and 1 h buckets are held in memory, written once it spans one (or at
+shutdown) and dropped if it is evicted first (`churn_dropped`), however
+many samples it took. An evicted key's first sighting and whether it
+was established are remembered (four entries per key slot, established
+keys preferred) and given back when it returns, so a host evicted
+between every two of its samples under LRU pressure still keeps its
+minute and hour rows after its first minute. So a scan whose keys are
+each seen for under a minute writes 10 s rows only while slothweb runs;
+keys seen across a minute or more reach the long tiers under churn too,
+bounded only by `--web-max-mb`. A key evicted and back is a new series in memory;
+its earlier rows come from the store, or are gone without one. The
+store queue holds six rows per series the classes can hold (at least
+32,768), so an hour boundary or a shutdown at `--web-max-keys` 8192
+drops nothing; past it, under churn, 10 s rows go before minute and hour
+rows. Closed fine buckets also go to a 131,072-row ring in memory
+(about 3 h at 117 series, shared with the rows of evicted keys), which
+is all `/api/series` has without SQLite.
+
+### The store
+
+`slothweb.db` is opened by descriptor with `O_NOFOLLOW`, created 0600,
+and refused (never repaired) if it is not a regular file of the
+effective uid with no group or other bits and one link; the WAL and
+shared-memory files are checked the same way, and SQLite then opens it
+with `SQLITE_OPEN_NOFOLLOW` and `DEFENSIVE`: sloth's own rules for
+`sloth.db`. The file is identified before anything is written, on a
+read-only connection (a read-write one closing last on a WAL database
+checkpoints and deletes its WAL, which would rewrite a refused
+sloth.db; a WAL-mode file with no `-wal` is read as an immutable URI,
+so that connection makes no `-wal` or `-shm` beside a refused, cleanly
+closed sloth.db): empty (no object, `application_id` and `user_version`
+0) is new and is stamped with slothweb's own `application_id`, a file
+with any other non-zero one is refused, a `meta` table naming it a slothweb store is ours, anything else
+(sloth.db included) is refused untouched, and so is a schema newer than
+the build. Schema changes follow the 2026-10-21 owner rule: a chain of
+additive steps from v0, each in one `BEGIN IMMEDIATE` with its own
+stamp, so a failed step leaves the file at the version it reached. A
+new file is stamped v0 and takes the same chain. v1 creates the tables;
+v2 indexes each tier on `t`, which the retention and ceiling deletes
+select on.
+No column can hold a credential (sloth's `test_db.c` guardrail, copied).
+
+The store thread, never the HTTP one, closes due buckets every second
+and writes them every 10 s (sooner once 16,384 are queued), 4,096 to a
+transaction. After every write, while the used size is over
+`--web-max-mb` (256), it drops the oldest fine rows, then keyed minute
+and hour rows, and the global series' rows last, 2,048 to a
+transaction, so the ceiling holds within one flush interval even under
+key churn; orphaned series rows are swept once after. A trim at the
+64 MB ceiling takes about 59 ms (209 ms with the earlier 5-minute
+slices), and the ceiling holds about 36% fewer fine rows for the v2
+index's pages. Once an hour it also drops rows past retention, in
+tiles of 256 series by 256 buckets (one transaction each), then returns
+free pages 256 at a time and truncates the WAL. `--web-max-mb` bounds
+the main file, not the WAL; the WAL is kept small by keeping every
+transaction small: about 1 MB between transactions and, at 4 KB pages,
+about 32 MB at worst during one (a start-up compaction after a long
+stop measured 2.0 to 7.1 MB, where one delete of everything expired had
+grown it to the size of the file). `store_rows` counts rows stored, not merges. Queries use a
+second, read-only connection with every parameter bound.
+
+### `/api/series` and the Activity view
+
+`/api/series?metric=&key=&tier=&from=&to=` answers at most 900 buckets
+(`[t, value, min, max, n]`, oldest first) with `more` and `next_to` for
+paging. Every parameter is validated first: known names only, each
+once, percent-decoded to printable ASCII, the key through the metric's
+canonicaliser, the range non-empty, at most a day ahead and no longer
+than the tier keeps. `/api/keys` and `/api/metrics` feed the pickers.
+The Activity view draws the selected series as a line over its
+per-bucket min..max band on Canvas 2D, with a small multiple per key
+(the loudest top left) coloured by the TUI's IP hash palette. Baselines,
+z-scores and the ratio toggle are M3.
+
 ## Tests
 
 `make web-test` is self-contained: no host file, loopback ephemeral
@@ -334,10 +456,25 @@ unix socket in a fresh temporary directory, or a loopback TCP port.
 | read-only towards sloth | `test_client_never_writes` |
 | `/api/live` fits its buffer at every cap | `test_worst_case_live_fits` |
 
+#160 (M2) maps as follows.
+
+| Acceptance item | Test |
+|---|---|
+| after 1 h, the 24 h chart shows the last hour at 10 s and the store is under 5 MB | `test_acceptance_one_hour` (an hour of records through the framer on a pinned clock: 42,120 fine rows, 360 points 10 s apart from the 24 h request, from memory, from the store and after a restart; 1.8 MB on disk after the hour's compaction and at most 3.4 MB during the hour, WAL included, checked after every step) |
+| metric derivation, deltas floored at zero | `test_gauges`, `test_event_counters`, `test_highwater_deltas`, `test_flow_counters`, `test_channels`, `test_presence`, `test_pass_gauges` |
+| three tiers with sum/count/min/max | `test_bucket_boundaries_and_aggregates` |
+| keyed metrics bounded, LRU, evictions counted | `test_key_classes_are_bounded_lru`, `test_eviction_churn_on_whole_life`, `test_unestablished_key_held_not_lost`, `test_churn_two_samples_not_in_long_tiers`, `test_churn_three_samples_not_in_long_tiers`, `test_highwater_table_bounded`, `test_highwater_evicted_row_not_recounted`, `test_highwater_gone_filter_rotates`, `test_queue_full_drops_fine_first_and_counts`, `test_recurring_host_under_lru_keeps_long_tiers`, `test_label_keys_established_and_separate`, `test_queue_holds_max_keys_hour_and_shutdown` |
+| own file, secure open, migration chain, newer refused | `test_fresh_store`, `test_v0_file_is_migrated`, `test_v0_failed_step_leaves_file_unchanged`, `test_v1_file_is_migrated`, `test_v1_failed_step_leaves_file_unchanged`, `test_newer_file_refused`, `test_foreign_files_refused`, `test_foreign_wal_left_as_it_is`, `test_clean_wal_refused_leaves_dir_unchanged`, `test_file_rules`, `test_defensive_read_back` and `test_file_swapped_between_opens` (through test seams; not the owner rule, which needs privilege to exercise) |
+| secret-column guardrail | `test_schema_text_guardrail`, `test_no_column_can_hold_secret_material`, `test_secrets_never_reach_disk` |
+| compaction and the ceiling | `test_compaction_retention`, `test_ceiling_drops_oldest_fine_first`, `test_long_stop_expiry_keeps_wal_small`, `test_ceiling_spares_global_series`, `test_ceiling_holds_under_key_churn` |
+| strict parameters, bounded answers, behind the W0/M0 checks | `test_parameters_validated`, `test_series_json_and_paging`, `test_routes`, `test_worst_case_fits`, `test_merged_answer_capped` |
+| writes off the HTTP thread | `test_store_thread` |
+
 A test cannot connect from a non-loopback address, so the socket-level
 refusals narrow the list and connect from loopback; the list function
 itself is tested on non-loopback sockaddrs. Each absence assertion was
-run against a mutant of its guard and seen to fail before it was kept.
+run against a mutant of its guard and seen to fail before it was kept,
+except the store's owner rule, held by code reading only.
 
 The suite runs clean under ASan/UBSan and TSan, and `make cppcheck`
 covers `web/`.
@@ -346,6 +483,8 @@ covers `web/`.
 
 - [[data-socket-exposure]] — the remote-bind guard this copies.
 - [[jsonl-schema]] — the stream M1 consumes.
-- [[sqlite-schema]] — the database later milestones read, read-only.
+- [[sqlite-schema]] — sloth's database, which later milestones read
+  read-only and M2's store never touches; its migration rule is the one
+  `slothweb.db` follows.
 - [[cli-reference]] — sloth's own flags; slothweb's are in
   [`web/README.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/web/README.md).

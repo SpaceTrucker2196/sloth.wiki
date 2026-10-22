@@ -4681,3 +4681,53 @@ not published when a `socket_gap` or bad line may have shortened it.
 `/api/live` and the `/events` `tick` and `record` events feed the
 Overview's tiles and record ticker; `/api/health` carries the socket's
 state and counters. Flags stay in `web/README.md`.
+
+## 2026-10-21 — slothweb M2 (#160): rollups, slothweb.db, /api/series, Activity
+
+**Updated pages**: [slothweb.md](slothweb). Updated `web/README.md`.
+
+slothweb derives the spec §5.1 metrics from the records it already
+decodes (every one has a source sloth writes today), with keys checked
+and canonicalised by type and running totals turned into deltas floored
+at zero. They roll into 10 s, 1 min and 1 h buckets with sum, count, min
+and max, keyed metrics bounded by `--web-max-keys` (512 devices, 256
+hosts, least recently seen out, evictions on `/api/health`). Buckets go
+to slothweb's own `slothweb.db` (`--store`), opened under sloth's
+secure-file rules, identified before any write (sloth.db and a newer
+schema are refused untouched) and migrated by a chain from v0 per the
+2026-10-21 rule; writes are batched on their own thread, compaction is
+hourly with `--web-max-mb` and `--web-retain-days`. Built with
+`WITH_SQLITE=0` it keeps the 10 s tier in memory only. `/api/series`,
+`/api/keys` and `/api/metrics` validate every parameter and bind them;
+the Activity view draws band charts and small multiples without
+baselines (M3). An hour of records on a pinned clock gives 42,120 fine
+rows and about 1.1 MB on disk.
+
+## 2026-10-21 — slothweb M2 review fixes (#160)
+
+**Updated pages**: [slothweb.md](slothweb). Updated `web/README.md`.
+
+The store is identified on a read-only connection, so a refused WAL-mode
+sloth.db keeps its WAL byte for byte (a read-write connection closing
+last would have checkpointed it into the file). The `--web-max-mb`
+ceiling runs after every 10 s write, not only hourly, and takes keyed
+rows before the global series'; a key evicted after one sample and under
+10 s keeps only its 10 s row (`oneshot_dropped`). A high-water row
+evicted and seen again on one connection is a baseline, not a second
+count of its total. New tests cover the merged-answer cap and the full
+store queue.
+
+## 2026-10-22 — slothweb M2 second review fixes (#160)
+
+**Updated**: [slothweb.md](slothweb) — key churn is judged on a
+key's whole life: until its samples span a minute its 1 min and 1 h
+buckets are held in memory and dropped if it is evicted first
+(`churn_dropped`, was `oneshot_dropped`), so churn of two or three
+samples per key no longer reaches the 30-day and 400-day tiers. The
+store is at schema v2 (an index on `t` per tier; a ceiling trim at
+256 MB went from 4.8 s to 0.2 s, at the cost of about 36% of the fine
+rows the ceiling holds), and the orphan sweep runs once per trim. A
+cleanly closed WAL-mode file is identified as an immutable URI, so a
+refused sloth.db no longer gets a `-wal` and `-shm` left beside it. The
+evicted-id filter rotates two generations of 4,096 ids. The DEFENSIVE
+read-back and the writer's second identify are tested through seams.
