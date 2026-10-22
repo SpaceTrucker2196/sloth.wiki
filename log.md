@@ -4731,3 +4731,44 @@ cleanly closed WAL-mode file is identified as an immutable URI, so a
 refused sloth.db no longer gets a `-wal` and `-shm` left beside it. The
 evicted-id filter rotates two generations of 4,096 ids. The DEFENSIVE
 read-back and the writer's second identify are tested through seams.
+
+## 2026-10-22 — slothweb M3: baselines and anomalies (#161)
+
+**Updated**: [slothweb.md](slothweb) — M3 shipped: local hour-of-week
+baselines with an sd floor and the MAD ratio, nine anomaly rules as
+episodes (A4 moves to M4 with the OUI table; A7 measures a host's
+10-minute peak flow count, since the stream has no peer lists; A8 joins
+NXDOMAIN answers to the client by qname), fed from the buckets as they
+close rather than from the store, kept in `slothweb.db` schema v3 across
+restarts, served as `/api/anomalies`, `/api/baseline` and an `anomaly`
+event, and drawn by the Anomalies view and the Overview's band,
+heatmap and top anomalies. Updated `web/README.md`.
+
+## 2026-10-22 — slothweb M3 review fixes (#161)
+
+**Updated**: [slothweb.md](slothweb) — A1 scores a minute with the
+cell's week-to-week spread plus the spread of minutes inside the hour
+(learnt from the minute rows; Poisson for counters), and so does the
+MAD ratio and the UI band; a minute is scored against its own UTC hour
+bucket's cell (half-hour zones). A2 needs no older evidence of the MAC
+in slothweb itself (sloth resets `first_seen` at its restart), folds a
+burst of new MACs into one episode, and its reported set refuses rather
+than forgets. A9 checks a late-released first row. Episodes evict only
+their own rule's closed ones (or a rule over its share). Baseline
+persistence deletes before it writes, never forgets a delete, takes
+over a stale row, and keeps a refused batch; a shrinking restore is
+sliced. Restored values are range-checked. The ceiling's blind spot
+(the analysis state) is documented and warned about at start.
+
+## 2026-10-22 — slothweb M3: A2 evicts, the ceiling keeps an allowance (#161)
+
+**Updated**: [slothweb.md](slothweb) — A2's reported set forgets
+its oldest MAC when full (`reported_evicted`) instead of refusing, so a
+new MAC always gets its episode; a forgotten MAC may be reported again,
+at most once per eviction. The `reported-set-full` episode and the
+retry of refused MACs are gone, and a burst's or trickle's evidence
+counts exactly the MACs judged new. The `--web-max-mb` ceiling keeps a
+history allowance (a week of hour rows per baseline series) beside the
+analysis state, `used <= max(ceiling, analysis + allowance)`
+(`store_ceiling_raised`), and a ceiling below the estimate plus the
+allowance is refused at start.
