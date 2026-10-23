@@ -4864,3 +4864,20 @@ report events.
   documented as unfilled. `qname` is unchanged. `host_cache_add` is no
   longer fed a PTR record's `(answer, qname)` pair, which is inverted
   relative to the IP/host shape every other qtype feeds it.
+
+- 2026-10-23 — [[slothweb]]: M6 (#164). The Flows view (sloth.db's
+  protocol tables through the M4 allow-list, SMB1 in the critical
+  colour, a chord diagram with its fold stated; `mqtt_flows` never
+  read), a polish pass over every view, `web/README.md` rewritten for a
+  five-minute start with a troubleshooting table held to the source and
+  a security section, a synthetic demo (`make web-demo`), the
+  five-minute check (`make web-quickstart-check`) and screenshots of
+  the demo in `docs/assets/slothweb/`.
+- 2026-10-23 — [[slothweb]]: M6 review fixes (#164). The view now
+  reaches the address (`#flows`): a local `history()` had hidden
+  `window.history`, and a test now refuses any declaration named after
+  a browser global the page uses. Chord labels are cut only after a `.`
+  or `:`, behind `…`, so a cut address never reads as another whole
+  one; the Flows table's address columns grow to 40 characters. The
+  README's beside-sloth command is the literal one, installed binary
+  and a store in `/var/lib/sloth`.
