@@ -4901,3 +4901,41 @@ report events.
   reasons `displaced` and `drained` ([[jsonl-schema]]); the knob in
   [[cli-reference]]; [[beacon-detection]] now treats an IPv4-mapped
   peer (`::ffff:a.b.c.d`) as its IPv4 address.
+- 2026-10-23 — [[ble]]: address-rotation hints (#156 item 2, owner
+  ruling 2026-10-23: internal use only, off by default). New section
+  with the hypothesis wording ("corroborates, does not confirm, and
+  identifies no device or person"; "These records alone are not
+  grounds for personnel action or physical identification"), the
+  grades, guards and the privacy statement; [[cli-reference]]:
+  `--ble-rotation-hints`, ignored with a notice without a BLE source;
+  [[jsonl-schema]]: four `ble_rot_*` `sensor_health` counters present
+  only with the flag; [[alerts]]: `BLE_HID_UNEXPECTED` form (b) counts
+  advertisers under it. Sources in
+  `research/bluetooth/ble-address-rotation.md`, which also corrects the
+  issue's "RPAs rotate every 5–15 min" (spec: a recommended maximum of
+  15 minutes; observed: seconds to days).
+- 2026-10-23 — [[ble]]: address-rotation hints, review round (#156).
+  A token first heard on three addresses inside one 10 s seam is
+  poisoned (a sequential spray never interleaves), and the flood gate
+  is judged at commit too; no link on an HCI adapter whose scan filters
+  duplicates or was never seen enabled; poison window 3600 s (the
+  token's documented life), and a full poison list fails closed;
+  expiry runs without frames, digests go after 20 s of silence;
+  committed chains survive seam-table eviction on their rows; Fast
+  Pair tokens need a 5-octet filter (a 4-octet one is under the 40-bit
+  bound). [[alerts]]: `BLE_HID_UNEXPECTED` form (b) de-duplicates on
+  payload hints only, so a lone fast rotator still fires.
+  [[jsonl-schema]]: three decade-banded fields, no signature edge, the
+  residual inference stated; the payload-versus-timing reading
+  corrected. The `[*]` estimate carries the timing-only caveat.
+- 2026-10-23 — [[ble]]: address-rotation hints, integration (#156).
+  Hints never weaken a detector: tokens are attacker-supplied, so
+  [[alerts]]' `BLE_HID_UNEXPECTED` form (b) counts addresses with the
+  flag on exactly as with it off, and the `[*]` estimate is the one
+  consumer. Links are window-scoped: one lasts only while both its
+  addresses are in the seam table, and neither row keeps a hint once
+  either leaves, so no link outlives what could revoke it (the
+  row-persistence of the review round is gone). An address either side
+  of a link keeps its digests until the link goes, so an older address
+  speaking again after 20 s of silence still poisons the token.
+  [[cli-reference]] and the view say "recent window only".

@@ -15,13 +15,15 @@ host it listens through was told to transmit.
 `src/ble_snoop.c` (the advertising-report decoder, #144 slice 1),
 `src/alerts/rules_ble.c`, `src/ble_flood.c`, `src/ble_detect.c`,
 `src/ble_watchlist.c`, `src/views/ble.c` (#144 slice 4),
+`src/ble_rotation.c`, `src/siphash.c` (#156 item 2),
+`research/bluetooth/ble-address-rotation.md`,
 `src/capture/capture.c`
 (`capture_fallback_device`), `src/main.c`, `MISSION.md` §1–§2;
 Bluetooth Core Specification v5.4 Vol 4 Part E §5.2 (arrayed parameters), §5.4, §7.1, §7.3.2, §7.3.18,
 §7.7.65.2, §7.7.65.13, §7.8; Vol 6 Part B §2.3.1 (legacy PDU payload); Linux `include/net/bluetooth/hci_mon.h` and
 `net/bluetooth/hci_sock.c`; libpcap `pcap-bt-monitor-linux.c`; #144.
 
-**Last updated**: 2026-10-23 (multi-report events decoded as consecutive records per Vol 4 Part E §5.2, for 0x02 and 0x0D; Legacy-bit PHY rule; anonymous fragment trains; LE Coded S=2), 2026-10-22 (LE Extended Advertising Report (0x0D) decoded into the advertiser table and the detectors; fragment policy; multi-report rule reconciled for 0x0D; passive extended scan in the procedure), 2026-10-21 (#144 slice 4: the three BLE detectors, the `[*]` view, `ble_device` / `ble_alert`, Service Data decode; #144 slice 3: the advertiser table is keyed by sensor too and takes the Ubertooth stream; #144 slice 2; on/off own-transmission state after review).
+**Last updated**: 2026-10-23 (#156 item 2 integration: hints feed only the `[*]` estimate, `BLE_HID_UNEXPECTED` unchanged by the flag; links window-scoped; a linked entry keeps its digests until the link goes), 2026-10-23 (#156 item 2 review round: sequential-spray poisoning and the flood gate judged at commit; no link under controller duplicate filtering; banded `sensor_health` fields; expiry without frames; 3600 s poison window, full list fails closed; Fast Pair token from a 5-octet filter), 2026-10-23 (#156 item 2: address-rotation hints, `--ble-rotation-hints`, internal use only, off by default), 2026-10-23 (multi-report events decoded as consecutive records per Vol 4 Part E §5.2, for 0x02 and 0x0D; Legacy-bit PHY rule; anonymous fragment trains; LE Coded S=2), 2026-10-22 (LE Extended Advertising Report (0x0D) decoded into the advertiser table and the detectors; fragment policy; multi-report rule reconciled for 0x0D; passive extended scan in the procedure), 2026-10-21 (#144 slice 4: the three BLE detectors, the `[*]` view, `ble_device` / `ble_alert`, Service Data decode; #144 slice 3: the advertiser table is keyed by sensor too and takes the Ubertooth stream; #144 slice 2; on/off own-transmission state after review).
 
 ---
 
@@ -262,6 +264,146 @@ no definition yet. A flood alert from an Ubertooth row says its counts
 are a one-channel sample. Each finding also has a `ble_alert` JSONL
 record built from the same list the rule fires from.
 
+## Address-rotation hints (internal use only)
+
+**Off by default.** `--ble-rotation-hints` (owner ruling 2026-10-23,
+#156 item 2) turns on an internal enrichment of the advertiser table.
+It is ignored, with a notice on stderr, without `--bt-monitor` or
+`--bt-capture` — and so under `--replay` too.
+
+**What it says.** A private address (resolvable or non-resolvable, by
+Address[47:46]) that went silent and another of the same sub-type that
+appeared on the same sensor and adapter may be one advertiser rotating
+its address. In sloth's words: *possible address rotation — the newer
+address may be the same advertiser as the older one, a token carried
+across the change with no overlap; this corroborates, does not confirm,
+and identifies no device or person.* A timing-only hint is weaker still:
+*another advertiser leaving and arriving reads the same.* **These
+records alone are not grounds for personnel action or physical
+identification.**
+
+**Why the spec makes it possible.** Core v5.4 Vol 3 Part C §10.7.1.1
+says advertising-data changes "should be synchronized with any changes
+in private addresses", and §10.7.1 / §10.7.3 that a device "should not
+send the device name or unique data in the advertising data". When a
+vendor does not, a token outlives the address. The rotation interval is
+**a recommended maximum of 15 minutes** (Appendix A,
+T_GAP(private_addr_int)); devices have been observed holding an address
+from seconds to more than four days. Sources and grades:
+`research/bluetooth/ble-address-rotation.md`.
+
+**Grades.**
+
+- **Payload (grade A + B).** A documented token carried across the
+  change: an MS-CDP beacon's Salt + Device_Hash (company 0x0006,
+  Scenario_Type 1); an Apple Handoff body (0x004C, Continuity type 0x0C)
+  — **unverified**, the layout is the papers' and a 2021 study saw it
+  link nothing on iOS 13; Fast Pair account data whose salt did *not*
+  change, which is the vendor ignoring the spec — from a 5-octet Account
+  Key Filter up, filter + salt with the fixed 0x21 header left out. A
+  4-octet filter (one key) is not a token: at most 8 bits set in 32 is
+  at most about 23.8 bits, 39.8 with the salt, under the research's
+  40-bit bound (5 octets reach at most about 53.1; ceilings, not
+  measured entropy). Tokens are held only as SipHash-2-4 digests.
+- **Timing (grade B + C).** No token: the old address's last report
+  came before the new one's first, within 10 s, the two never
+  interleaved, and the advertising shape (PDU type, payload family, AD
+  structure list and lengths) agrees, with no second arrival in the
+  same seam. Used only to de-duplicate, never as a link.
+- A link is pending for 10 s, then committed. An older address heard
+  again afterwards revokes it.
+- **Window-scoped.** A link exists only while both its addresses are
+  in the seam table (64 recently heard private addresses per sensor and
+  adapter, each for at most 2 h). When either leaves — evicted, or past
+  retention — the link goes with it, as a revocation would, and both
+  rows carry no hint from the next snapshot. A link therefore never
+  outlives what could revoke it.
+
+**Guards.** Static random, public and resolved-identity addresses
+(Address_Type 2/3) are never candidates. A token heard on two
+interleaving addresses, or on three addresses first heard inside one
+10 s seam (a captured token sprayed on fresh addresses one after
+another never interleaves), is poisoned for 3600 s — the longest
+documented token life (MS-CDP about an hour, Becker; Celosia 2019), not
+the 15-minute address interval — and every link on it is revoked. A
+full poison list (16 per sensor and adapter) fails closed: no payload
+link on that sensor until the window of the poison it could not record
+has passed. Nothing links while `BLE_ADV_FLOOD`'s fresh-address gate is
+active on the payload key, and a report under the gate excludes every
+recent entry on that key, so a link proposed before the gate tripped is
+refused when it falls due. Never across sensors or adapters. Never a
+Fast Pair discoverable advertisement ("the BLE address shall not be
+rotated"). A chain stops at 8 links and at 2 h from its first address.
+
+**Duplicate filtering.** Exclusivity and poisoning both need the older
+address to be reported *again* after the newer one appears. A
+controller scanning with `Filter_Duplicates` on (LE Set Scan Enable
+0x200C / LE Set Extended Scan Enable 0x2042, Vol 4 Part E §7.8.11,
+§7.8.65) reports each address once, so neither can be seen. sloth reads
+the parameter from the host's own enable command on each adapter, and
+**proposes and commits no link on an HCI adapter whose filter is on or
+was never seen** (sloth started after the scan did, or a Reset since).
+The passive-scan procedure below already asks for that:
+`hcitool lescan --passive --duplicates` enables with
+`Filter_Duplicates` = 0; an extended-scan tool must send 0x00 in the
+same field. Otherwise the feature is silent on that adapter. The
+Ubertooth stream (`--bt-capture`) is raw air and is not filtered.
+
+**Who reads it.** One internal consumer: the `[*]` view's estimate
+line ("est. N advertisers for M addresses", stated as an estimate over
+the **recent window only**, with the timing-only caveat whenever a
+timing hint was committed). **Hints never weaken a detector.** A token
+is whatever the advertiser chooses to send, so an attacker can carry
+one across its own addresses on purpose; a link it can manufacture must
+not suppress a security finding. `BLE_HID_UNEXPECTED`'s rotation form
+counts addresses with the flag on exactly as with it off. The deferred
+stalk-grade CRIT's "non-resident" definition is not built; the hint's
+chain start is a documented hook for it with no consumer
+(`src/ble_detect.h`).
+
+**Privacy statement.** The feature is itself a tracking capability, so:
+
+- **default off**, and with the flag absent nothing is allocated, no
+  field or line appears, and two off runs write the same bytes whether
+  or not the feature ran in between (unit-tested); byte identity with
+  the build before #156 is `make replay-check`, whose golden predates it
+  and replays a Bluetooth monitor capture with the flag off;
+- **keyed per run**: the SipHash key is drawn from `getrandom()` at
+  startup, so no digest means anything outside the run that made it;
+- **never exported**: no row shows a link, no JSONL field names a link,
+  a token or a digest, nothing goes to the database. Token bytes are
+  never stored. What leaves the process is three `sensor_health`
+  decade bands — `ble_rot_hints` (payload and timing summed),
+  `ble_rot_poisoned`, `ble_rot_seam_evictions` ([[jsonl-schema]]) —
+  which carry no address and enter no change-only signature. **Residual
+  inference, stated:** exact counts with the payload/timing split would
+  let a consumer of the `ble_device` records on a quiet sensor match an
+  increment, 10 s after one address's first report, to the single
+  departure/arrival pair, and learn the two carried the same token
+  (which it cannot compute itself: token bytes are never exported).
+  Bands and no signature edge reduce that to "some link committed
+  between two heartbeats"; they do not remove it;
+- **bounded**: 64 recently heard private addresses per sensor and
+  adapter, oldest dropped first (`ble_rot_seam_evictions`). Expiry runs
+  on the frame clock carried forward by monotonic time, so a quiet
+  radio or an ended `--bt-capture` file still expires. 20 s of silence
+  (d_swap after the last report plus the d_swap a pending link waits)
+  wipes the digests and shape of an address **no link rests on**; an
+  address on either side of a pending or committed link keeps them until
+  the link is revoked or the address leaves the table, because the
+  older address speaking again must still poison the token the link
+  rests on. 2 h wipes the address and its chain fields, which the
+  interleave guard needs until then — a deviation from the research's
+  freshness rule, flagged there. Expired poison slots are wiped. A
+  row's hint is refreshed at every snapshot and is zero once its
+  address has left the table; turning the flag on or off clears every
+  row's hint.
+
+Receive-only throughout (MISSION §2): no scan request, no connection,
+no GATT read. The advertising interval, which the research grades as a
+corroborator, is not used: the frame clock reaches the table at one
+second.
+
 ## Own transmissions
 
 MISSION §2 holds Bluetooth to the passive absolute. The host stack can
@@ -440,15 +582,17 @@ no capture is committed.
   `Num_Sets` > 1 (held as "handles unknown").
 - LE Periodic Advertising Reports (subevent 0x0F) and the other LE Meta
   subevents — outside the allow-list (`ble_records_ignored`).
-- Address-rotation correlation and the 802.11 crosswalk — split out of
-  #144.
+- The 802.11 crosswalk — split out of #144. Address-rotation hints are
+  built (#156 item 2, internal, off by default; above); a dense-room
+  false-pair measurement and a capture on current Windows, iOS/macOS
+  and Android are not, so every token row keeps its "unverified".
 - Watchlist rows: none shipped; each needs its primary source.
 
 ## Related pages
 
 - [[ubertooth]] — the over-the-air source: `--bt-capture`, and the
   allowed and forbidden Ubertooth tools and flags.
-- [[cli-reference]] — `--bt-monitor` and the `bluetoothN` refusals.
+- [[cli-reference]] — `--bt-monitor`, `--ble-rotation-hints` and the `bluetoothN` refusals.
 - [[jsonl-schema]] — the `btmon_*` / `ble_*` fields of `sensor_health`.
 - [[alerts]] — `BT_OWN_TRANSMIT` and the own-operational-state form;
   `BLE_ADV_FLOOD`, `BLE_HID_UNEXPECTED`, `BLE_WATCHLIST`.
