@@ -4939,3 +4939,57 @@ report events.
   of a link keeps its digests until the link goes, so an older address
   speaking again after 20 s of silence still poisons the token.
   [[cli-reference]] and the view say "recent window only".
+- 2026-10-23 — [[views-catalog]]: list views fit the 100x33 minimum
+  (#150). Every paged view takes its page from the cursor after its
+  headers, `view_page_budget()` in `src/views/view_page.h`, counting
+  only the rows under its table; the old `LINES - 5` assumed a one-row
+  tab bar, which is six rows at 100 columns. List rows are clipped at
+  the edge instead of wrapping (`tui_clip_rows()`), and text drawn
+  below the last row is dropped. Found on the way: Deauth's selected
+  row printed the source address in the BSSID column (a shared static
+  buffer), its BTM section ran two rows past its budget, FragAttacks
+  overran by one even under a one-row bar, Interfaces drew its key
+  hints over its health strip, Devices left the last row empty. The
+  Alerts enrichment says "unknown (not in list)" so the line fits.
+- 2026-10-23 — [[views-catalog]]: #150 review follow-up. The row clip
+  now starts just before each list view's column headers, so status
+  lines and banners above a table wrap again: at 100 columns Conns'
+  `[SCAN ALERT]` banner had lost its fourth address and the `+N more`
+  count, and Deauth's `iface:` and the Alerts filter status were cut
+  the same way. Twins narrows SSID and drops `Last` below 114 columns
+  so a `!*#?` row keeps all four flags (`docs/views/twins.md`). Brand
+  letters and Packets' hex/ASCII bytes now draw through the clip and
+  the bottom-edge drop. The page contract for a new list view is in
+  [[views-catalog]] "Adding a view".
+- 2026-10-26 — [[views-catalog]]: #150 second review. The row clip
+  counted one cell per glyph, so a wide glyph (emoji, CJK) in an SSID,
+  hostname or HTTP path let a cut row reach the edge and wrap; it now
+  counts with `wcwidth()`. A row cut through anything but padding ends
+  with `›`, and the per-view docs for Connections, Beacons, WiFi,
+  Packets and Interfaces name the columns hidden at 100 columns.
+  Research's source titles and URLs, and the Interfaces sensor-health
+  strip, are broken onto rows (`tui_addstr_wrapped()`) and counted in
+  the page instead of being cut at column 99; the strip's buffer grew
+  from 160 to 512 octets, since every fault at once had been truncated
+  before it was drawn.
+- 2026-10-23 — [[ble]]: address-rotation hints, follow-up (#156).
+  `BLE_ADV_FLOOD` and `BLE_WATCHLIST` are now pinned, like
+  `BLE_HID_UNEXPECTED`, to write the same alerts with the flag on as
+  off (a flood at its gates; watched categories holding linked rows),
+  and [[alerts]] says so. Which side of a link leaves first is stated: eviction always takes
+  the older address, retention can take the newer one alone after the
+  frame clock steps back, and both now have a test.
+- 2026-10-23 — [[ble]]: address-rotation hints, follow-up review (#156).
+  The `BLE_ADV_FLOOD` pin gains a second flood, on Fast Pair's
+  spam-listed key, with a committed link's two addresses counted inside
+  it, so a flood lane that counted a chain's addresses once would fail
+  the suite; the first flood only held the gates to hint counters. The
+  test helper that was meant to make three links made one; it now lays
+  its pairs out in time order and the suite asserts all three commit.
+- 2026-10-26 — [[ble]]: no page change (#156 review). The second
+  `BLE_ADV_FLOOD` pin hard-coded its rotated addresses' report count,
+  so a change to those runs could move the flood off its gates while
+  the suite stayed green (seen: F's run lengthened, a shifted rate gate
+  passed the second flood). The count now comes from the runs
+  themselves, and an assertion fails when no room is left for every
+  flooder to be heard.
