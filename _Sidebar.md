@@ -34,6 +34,7 @@
 - [[wifi-sigint-guide]]
 - [[non-ip-sensors]]
 - [[ble]]
+- [[rf-distance]]
 - [[ubertooth]]
 - [[mac-randomisation]]
 - [[evil-twin-reproducer]]

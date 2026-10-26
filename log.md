@@ -5190,3 +5190,20 @@ report events.
   `-journal`, opens SRC immutable so nothing appears beside it, and run
   as root hands DST to SRC's owner; the swap procedure checks the side
   files and the owner.
+- 2026-10-26 — [[rf-distance]]: new page. The RSSI distance data point
+  (owner request "use rf signal strength to estimate distance as a data
+  point"): ITU-R P.1238-10 eq. (1) solved for distance, P_tx from the
+  TPC Report / Country ceiling / BLE TX power or assumed, median of the
+  last K samples, bands and trend with hysteresis, `--my-bssid`
+  calibration. [[jsonl-schema]] gains `est_dist_m` / `est_dist_band` /
+  `est_dist_trend` / `est_ptx_source`; [[cli-reference]] the five `rf.*`
+  knobs; source document `research/papers/rssi-distance-estimation.md`.
+- 2026-10-26 — [[rf-distance]] review round: a band is now held by a
+  margin sized from the median's spread (3 dB floor) for 10 s, and the
+  trend left the `ble_device` signature ([[jsonl-schema]]) - a seeded
+  hour of noise on a band boundary wrote over a thousand records and now
+  rides the heartbeat. A Country ceiling widens the interval downward
+  only, is not used above 20 dBm or on 6 GHz. Probe and association rows
+  take the band from radiotap. Beacons and Probe plan the distance cell
+  by width (none at 100 columns). The detail-pane example is one the
+  code produces: `~4.5m (2.0-10m) room steady, Ptx 20 assumed`.
