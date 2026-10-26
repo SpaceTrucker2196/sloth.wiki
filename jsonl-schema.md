@@ -9,7 +9,7 @@ scripts) code against.
 
 **Sources**: `src/jsonl.c`, `src/netstr.c`, `src/data_socket.c`, `src/sensor_health.c`, `src/dns_wire.c`.
 
-**Last updated**: 2026-10-23 (#156: the three banded `ble_rot_*` `sensor_health` fields, present only with `--ble-rotation-hints`; review round: bands replace exact counts, no signature edge), 2026-10-23 (#148: `alert.resolve` reasons `displaced`
+**Last updated**: 2026-10-26 (#170: incidents versus `--db` findings stated under *Incident lifecycle*; no record changed), 2026-10-26 (#166: `pcap_retain_days`, `pcap_swept`, `pcap_sweep_errors` in `sensor_health`, present only with `--pcap-dir`), 2026-10-23 (#156: the three banded `ble_rot_*` `sensor_health` fields, present only with `--ble-rotation-hints`; review round: bands replace exact counts, no signature edge), 2026-10-23 (#148: `alert.resolve` reasons `displaced`
 and `drained`; the `beacon-overflow` `BEACONING` finding; IPv4-mapped
 beaconing peers keyed as IPv4), 2026-10-23 (#165 audit: a PTR `answer`
 is whole up to 63 bytes, for a PTR question only; a target that would
@@ -417,6 +417,20 @@ the identity is not. What belongs to the *key* rather than the incident
 (the pcap export state and `reopen_count`) survives the slot reuse in
 a side table (#112).
 
+**Incidents are not `--db` rows** (#170). The stream's unit is the
+incident and it is unchanged: every reopen is a new `alert.create` with
+a new `incident_id`, and the gap between two incidents of one key is
+the `alert.resolve` of the first and the `alert.create` of the second.
+The SQLite `alerts` table's unit is the *finding* — every incident of a
+key while its row is retained — so one row advances across reopens,
+sums their `count`, counts them in `reopens`, and holds the latest
+`incident_id` as the join back to this stream. A consumer that wants
+per-incident history reads it here, not from the file; [[sqlite-schema]]
+→ *Findings and incidents*. No field in this stream changed with #170:
+the record that would have — `first_seen`, which the engine now keeps
+across every reopen rather than only an eviction — is not emitted on
+any `alert*` record, whose incident start is `first_detected`.
+
 | Record | Fires when |
 |--------|-----------|
 | `alert.create` | a dedup key not currently open fires. Once per incident. Accompanied by the legacy `alert` record |
@@ -688,7 +702,7 @@ pattern as they are converted.
 | `channel_summary`    | `channel`         | `channel`, `band` (additive, #91 — `"2.4 GHz"`/`"5 GHz"`/`"6 GHz"`/`"?"`; `channel` alone cannot say which band, since 5 GHz and 6 GHz channel numbers overlap (37, 149, …) — `ap_band_label()` is the one function behind this field, the `[m]` Channel view's `Band` column and the AP detail panel, so none of the three can disagree; see `docs/views/channel.md`), `ap_count`, `assoc_count`, `best_signal`, `top_ssid`, `ctrl_total` / `ctrl_rts` / `ctrl_cts` / `ctrl_ack` / `ctrl_blockack` (observed control-frame volume, #64 — the *measured* half of channel occupancy, as distinct from the QBSS Load IE an AP self-reports; per-channel because CTS and ACK carry no transmitter address), `last_seen` |
 | `assoc`              | `bssid`+`sta_mac` | `bssid`, `sta_mac`, `ssid`, `sta_random`, `source` (`ASSOC_SRC_*`), `channel`, `signal_dbm`, `first_seen`, `last_seen`, `frame_count` |
 | `wifi_assoc_req`     | `bssid`+`sta_mac` | what the client *asked* for (#60), beside the `assoc` grant: `requested_ssid`, `is_reassoc`, `listen_interval`, `capability_info`, `akm_bits`, `pairwise_bits` (00-0F-AC suite-type bitmaps — see `RSN_AKM_*`), `requested_mfp` (0/1/2), `supported_rates`, `phy` (**semantics corrected, #127**: Wi-Fi 7 = Element ID Extension 106, 107 (Multi-Link) or 108; before #127 one classifier read ext 81 as Multi-Link and ignored 106/107, so a log from before this fix can under-report Wi-Fi 7 and may label an ext-81-only device Wi-Fi 7), `vendor_ie_hash`, `downgrade_flags` (`ASSOC_DG_*`), `prev_akm_bits`, `prev_mfp`, `last_seen` |
-| `captive_portal_event` | `host`+`ts`     | connectivity-check interception (#69). `kind` is a `CP_KIND_*` bit — body hijack, DNS spoof, DNS unexpected, or TLS MITM — and they are independent signals, so which one fired tells a consumer how the portal gave itself away. `evidence` carries what was seen instead |
+| `captive_portal_event` | `host`+`ts`     | connectivity-check interception (#69). `kind` is a `CP_KIND_*` bit — body hijack, DNS spoof, DNS unexpected, or TLS MITM — and they are independent signals, so which one fired tells a consumer how the portal gave itself away. `evidence` carries what was seen instead (for a kit page, the matched row's label). Since #169, `server` / `server_port` name the responder (`""` / `0` for a DNS-sourced event) and `kit` the named attack kit (`""` for none) |
 | `wifi_mld`           | `mld_mac`         | Wi-Fi 7 Multi-Link Devices (#67). `mld_mac` is the **stable identity**; `link_0_mac` … `link_n_mac` are the per-link addresses its radios use simultaneously. This is the mapping that stops one handset being counted as three devices — MLO defeats sequence-number correlation structurally, because an MLD's radios have independent sequence spaces and never correlate. `links_truncated` when more affiliated links were advertised than sloth holds. **Since #129 the records include client (non-AP) MLDs** learned from (Re)Association Requests, not only AP MLDs from Beacons: the parser used to read Multi-Link Control bit 4 as "MLD MAC Address Present" and drop every Basic MLE with it clear, but in the Basic variant that bit is Link ID Info Present and the MLD MAC is unconditional — so the client side was never recorded. A consumer will see more `wifi_mld` records, and per-link addresses of Wi-Fi 7 handsets now collapse to their `mld_mac`. No field changed |
 | `rrm_beacon_request` | `bssid`+`sta_mac` | 802.11k survey activity (#61). `targeted_reqs` (named an SSID) and `broadcast_reqs` (did not) are **separate fields** because only the first is the signal — a request with no SSID subelement is ordinary steering. `reports_seen` is separate again: a reply is evidence a survey *succeeded*, not that one was attempted, and folding it in would let a chatty client incriminate its own AP. Plus `last_ssid`, `last_channel`, `measurement_mode` (0 passive, 1 active, 2 table). **Contract note (#124, 2026-10-14):** before this date `measurement_mode` held BSSID octet 1 of the request, not the mode — `255` on every wildcard request — because the parser read element octet 11 where §9.4.2.20.7 puts Measurement Mode at octet 9. Values recorded earlier are not modes and should be discarded. From the same change, Action frames with the Protected Frame bit set (PMF) are never parsed: their body is CCMP ciphertext, so no `rrm_beacon_request`, `btm_request` or `wifi_csa_event` record can originate from one, and on a PMF network these records describe only the unprotected minority |
 | `wifi_csa_event`     | `bssid`+`ts`      | channel-switch announcements (#63), every one — legitimate DFS included, since a consumer judging one needs the ordinary traffic around it. `ta` is the **real transmitter** and `bssid` the BSS it claims to speak for: a difference is the forgery signal and storing only one would erase it. Plus `new_channel`, `new_op_class` (0 when only tag 37 was present), `switch_mode` (1 = stop transmitting until the switch), `switch_count` (TBTTs), `source` (0=beacon 1=probe-resp 2=action), `from_channel` |
@@ -759,7 +773,7 @@ does not know the type ignores it, as it would any other.
 | `storage_failures` | total write failures across every on-disk sink, lifetime (#92) — "I detected something but could not persist the evidence", which used to be stderr-only or, for EAPOL, a view-header count nobody piping this stream would ever see |
 | `storage_jsonl_failures`, `storage_pcap_failures`, `storage_eapol_failures` | the same total broken out per sink: the `-o` log, per-alert pcap export, and the EAPOL 22000/handshake-pcap export. Since #92 slice 3 the pcap and EAPOL counts also include a failed append to that directory's hashed manifest ([[pcap-export]] §5) — the record of the evidence failed, the evidence itself did not. No new field |
 | `pcap_dir_free_mb` | MB free on the filesystem holding `--pcap-dir`, or **-1 for not measured** (no `--pcap-dir`, or `fstatvfs` failed). -1 rather than 0 on purpose: 0 free would read as a full filesystem on every sensor that exports no pcaps, which is most of them (#96) |
-| `pcap_dir_free_inodes` | free inodes on that same filesystem, or **-1 for not measured** — which here also covers a filesystem with no fixed inode table (btrfs and most network filesystems report `f_files == 0`, which is not the same as "none left"). **Read this before `pcap_dir_free_mb`, not after.** `--pcap-dir` is the only operator-named sink with no cap and no sweep: `alert_pcap_dump()` writes one file per firing and never removes one. It therefore exhausts *inodes* long before bytes, and inode exhaustion surfaces as `ENOSPC` with free space still showing. Measured on the author's own monitor host, 2026-10-13: 15,919,490 alert pcaps, 77 GB, ~93% of the filesystem's inodes consumed — while `df -h` read 39% used the whole time. A consumer alerting on the MB figure alone would have called that sensor healthy (#96) |
+| `pcap_dir_free_inodes` | free inodes on that same filesystem, or **-1 for not measured** — which here also covers a filesystem with no fixed inode table (btrfs and most network filesystems report `f_files == 0`, which is not the same as "none left"). **Read this before `pcap_dir_free_mb`, not after.** Before #166 `--pcap-dir` was the only operator-named sink with no cap and no sweep: `alert_pcap_dump()` wrote one file per firing and never removed one. It therefore exhausted *inodes* long before bytes, and inode exhaustion surfaces as `ENOSPC` with free space still showing. Measured on the author's own monitor host, 2026-10-13: 15,919,490 alert pcaps, 77 GB, ~93% of the filesystem's inodes consumed — while `df -h` read 39% used the whole time. A consumer alerting on the MB figure alone would have called that sensor healthy (#96) |
 | `scope` | launch-time capture scope (#85): `none` (no `--iface`/`--monitor-only`), `enforced` (every requested interface pinned and still the same interface), `no_capture` (scope requested, no live data-stream worker: no handle, or the capture thread has exited — `capture_exit` says why; before 2026-10-19 a worker that died behind a still-open handle read `enforced`), `degraded` (at least one requested interface failed closed) |
 | `scope_not_enforced` | `1` when a scope was requested and `scope` is not `enforced`. This flag means in-scope traffic is not being observed. **It does not mean nothing out of scope was collected.** The allow-list governs the **IP capture stream only**; the 802.11 monitor stream is deliberately outside it (owner decision, 2026-10-04), so `probe_open()` opens whatever monitor radio it discovers at startup regardless of `--iface`, and 802.11 frames from that radio are collected and exported whatever this flag says. The one place the allow-list does reach the radio is an interactive `[m]` retarget, which is refused for an interface outside a non-empty list (#85). A consumer that needs "only these interfaces" must therefore scope the monitor radio out of band — `--monitor-only`, or no monitor-capable adapter present |
 | `scope_requested` | allow-list entries (`--iface` names plus the `--monitor-only` radio) |
@@ -863,6 +877,22 @@ still says some link committed in that interval. What a band cannot say
 is which pair, or whether it rested on a token; exact counts could,
 matched against the `ble_device` records' `first_seen` (a link commits
 10 s after the newer address's first report).
+
+**`--pcap-dir` age sweep** (#166). Appended last, **only while
+`--pcap-dir` is set**; a run without it writes none of them (the replay
+golden has no `--pcap-dir`).
+
+| Field | Meaning |
+|---|---|
+| `pcap_retain_days` | the `pcap.retain_days` window in days; **0 = the sweep is off** and alert pcaps are kept forever |
+| `pcap_swept` | alert pcaps (and `--pcap-dir` manifests) the sweep has deleted this run |
+| `pcap_sweep_errors` | entries the sweep could not honour the window for: unreadable directory, failed stat, a non-regular file at an artifact name (left in place, never followed), a failed unlink. Not a write failure, so not in `storage_pcap_failures` |
+
+The signature takes the two counts as decade bands (0, 1-9, 10-99, …
+1M+), not as themselves: a sweep clearing a backlog removes up to 1024
+entries a tick, and the raw count would write a line on every one. The
+exact counts ride every emitted line and the heartbeat. See
+[[retention]] §2d.
 
 The hints are not a census of synchronising advertisers. Payload links
 come only from MS-CDP, Apple Handoff and Fast Pair account data, so few

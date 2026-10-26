@@ -5132,3 +5132,61 @@ report events.
   dashed edge, not by dimming; `utf8()` and `lowerAscii()` are pinned
   and ported. `docs/web-ui-spec.md` §8.1 amended to point at the
   served tokens.
+- 2026-10-26 — [[retention]] §2d, [[cli-reference]], [[jsonl-schema]],
+  [[pcap-export]]: the `--pcap-dir` age sweep (#166, owner ruling
+  2026-10-26: keep alert pcaps two weeks). `--tune pcap.retain_days`
+  (default 14, 0..3650, 0 = forever); swept at startup and hourly, at
+  most 1024 directory entries per poll tick with the pass resuming on
+  the next; only `alert_YYYYMMDD_HHMMSS_<slug>[_N].pcap` and the
+  manifest, regular files by `fstatat(AT_SYMLINK_NOFOLLOW)`, removed by
+  `unlinkat()` on the pinned dirfd. `sensor_health` gains
+  `pcap_retain_days`, `pcap_swept`, `pcap_sweep_errors` while
+  `--pcap-dir` is set, decade-banded in the signature. The #92 evidence
+  pcaps in `--eapol-dir` were already covered by `eapol_sweep()` on the
+  7-day handshake window, and stay there.
+- 2026-10-26 — [[retention]] §2d, [[pcap-export]] §1, [[cli-reference]]:
+  #166 review. `--pcap-dir` and `--eapol-dir` resolving to one
+  directory (dev/ino of the pinned descriptors) exit 2, since
+  `eapol_sweep()` would expire alert pcaps on the 7-day handshake
+  window; a stale-clock guard spares files written since startup until
+  one window of monotonic uptime; a sweep error prints
+  `sloth: --pcap-dir retention sweep:`, not `export failed`. README now
+  says alert pcaps are deleted after `pcap.retain_days`.
+- 2026-10-26 — [[captive-portal]]: #169. Graded: a wrong
+  connectivity-check answer alone is LOW ("legitimate captive portals do
+  this too"), CRIT on a `--my-ssid`/`--my-bssid` network, from a live
+  evil-twin BSS, or to a client served a kit page. Two sentinels added
+  (`www.msftncsi.com/ncsi.txt`, `clients3.google.com/generate_204`).
+  New `portalkit:` findings for the default pages of wifiphisher,
+  Pineapple Evil Portal / PortalAuth, airgeddon and fluxion, from their
+  public source at pinned commits (`research/tools/captive-portal-kits.md`);
+  T1557.004 and DET0379 in `research/mitre/T1557-004.md`. Alerts carry
+  the responder as `match_ip`; the JSONL record gains `server`,
+  `server_port` and `kit`.
+- 2026-10-26 — [[captive-portal]]: #169 review. The Apple sentinel is
+  the 69-byte page Apple serves (one trailing LF); without it every
+  genuine answer read as a hijack. Sentinels added for NCSI's IPv6 hosts
+  and for Firefox's `canonical.html` and `firefox-portal-detection.com`.
+  The CRIT grade is now tied to the event's own client (ARP join to the
+  associated station, or the sensor's Wi-Fi link only for events on it)
+  instead of whichever single station was heard. The alert carries
+  T1557; T1557.004 is the kit rows' research basis.
+- 2026-10-26 — [[sqlite-schema]]: schema v8 (#170). The `alerts` table
+  is one row per finding, not per incident: a key's re-fire after an
+  eviction, a quiet period or a restart advances its newest row, `count`
+  sums the incidents, `reopens` counts them, `incident_id` joins the
+  latest back to the JSONL stream. The engine keeps `first_seen` across
+  every reopen. The v7 → v8 step only adds the three columns; the
+  owner's 867,748 rows for 7,598 keys are folded by the opt-in offline
+  `--db-compact-alerts SRC DST`, which never writes SRC.
+- 2026-10-26 — [[sqlite-schema]]: #170's review. `alerts` gains
+  `incident_first_seen` in the same v7 → v8 step (still unreleased), and
+  slothweb's History range reads and the TUI detail pane's "sustained"
+  time the latest incident from it instead of the finding's
+  `first_seen`. The live row keeps the peak `sev` and that peak's
+  detail, as the compactor does, so a LOW reopen no longer erases a
+  CRIT. `count` and `reopens` are documented as lower bounds sampled at
+  writes. `--db-compact-alerts` refuses a non-empty `SRC-wal` /
+  `-journal`, opens SRC immutable so nothing appears beside it, and run
+  as root hands DST to SRC's owner; the swap procedure checks the side
+  files and the owner.
