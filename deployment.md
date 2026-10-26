@@ -9,15 +9,17 @@ defaults file. The service runs as `sloth`, not root, with exactly
 `CAP_NET_RAW` and `CAP_NET_ADMIN`, from paths only root can write, with
 its state under `/var/lib/sloth`. This page explains why each piece is
 the way it is and how to migrate a sensor that is still running out of a
-build tree.
+build tree: `packaging/bin/sloth-migrate-sensor` (#153) copies its data,
+switches the unit, verifies the result and rolls back on failure.
 
 **Sources**: `packaging/systemd/sloth-sensor.service`,
 `packaging/systemd/sloth.sysusers.conf`, `packaging/bin/sloth-monitor-up`,
-`packaging/default/sloth`, `Makefile` (`install`, `install-service`),
-`tests/test_unit_file.c`, `src/secure_file.c`, `src/data_socket.c`,
-`src/privdrop.c`, `tests/test_privdrop.c`, `MISSION.md` §2.
+`packaging/default/sloth`, `packaging/bin/sloth-migrate-sensor`,
+`Makefile` (`install`, `install-service`, `deploy-test`),
+`tests/test_unit_file.c`, `tests/deploy/test_migrate_sensor.sh`,
+`src/secure_file.c`, `src/data_socket.c`, `src/privdrop.c`, `tests/test_privdrop.c`, `MISSION.md` §2.
 
-**Last updated**: 2026-10-15 (#140)
+**Last updated**: 2026-10-26 (#153, second review fixes: EPERM/EACCES verify, `/run/sloth` on rollback, radio and dropped-key checks); 2026-10-23 (#153, review fixes)
 
 ---
 
@@ -287,41 +289,277 @@ host without `/usr/local/bin/sloth` installed yet it warns that the
 command is not executable, which is the expected state before `make
 install`.
 
-## 4. Migration from a build-tree unit
+## 4. Migrating a build-tree sensor
 
 For a sensor still running the hand-written unit (root, out of a
-checkout, state under `data/`):
+checkout, state under `data/`), `packaging/bin/sloth-migrate-sensor`
+(#153) does the whole move and can undo it. The owner runs it, as root,
+on the sensor host; nothing in the repo runs it, and its downtime is the
+owner's to schedule. Dry run first, always, and inside `tmux` or
+`screen`: verification can take seven minutes, and although a HUP, INT
+or TERM after the stop rolls back rather than leaving the hardened unit
+half-checked, a session that survives is still better than a rollback.
 
 ```sh
 cd /path/to/checkout
-sudo systemctl stop sloth-sensor
-sudo make install install-service
-sudo systemd-sysusers                       # creates the sloth account
-sudo install -d -m0700 -o sloth -g sloth /var/lib/sloth /var/lib/sloth/pcap
-sudo mv data/sloth.db* data/snapshot.txt /var/lib/sloth/   # keep history + baseline
-sudo chown -R sloth:sloth /var/lib/sloth
-sudoedit /etc/default/sloth                 # SLOTH_IFACE, --my-ssid/--my-bssid/--site-label
-sudo systemctl daemon-reload
-sudo systemctl enable --now sloth-sensor
+make                                                # as yourself
+sudo make install                                   # binary, helper, research.db
+tmux new -s migrate                                 # or screen
+sudo packaging/bin/sloth-migrate-sensor --dry-run   # prints every action, changes nothing
+sudo packaging/bin/sloth-migrate-sensor             # does them, verifies, or rolls back
 journalctl -u sloth-sensor -f
 ```
 
+**Do not run `make install-service` first.** It overwrites
+`/etc/systemd/system/sloth-sensor.service` with no backup, which leaves
+the tool nothing to roll back to; the tool installs the unit, the
+sysusers fragment and `/etc/default/sloth` itself. Run against a unit
+that is already the hardened one (byte-identical to
+`packaging/systemd/sloth-sensor.service` after the `PREFIX`
+substitution), it only re-verifies — so a second run is safe and is
+how to re-check a migrated host. A matching unit is not proof the data
+moved, though (`install-service` places the same bytes, and the sensor
+then starts on an empty `/var/lib/sloth` and verifies fine with a fresh
+db), so the re-verify also needs a
+`sloth-sensor.service.bak-migrate-<stamp>` backup (a rollback renames
+its backup to `.rolled-back-<stamp>`, so a remaining `.bak-migrate-`
+means a migration that stood) and `/var/lib/sloth/sloth.db`. Without
+both it refuses, exit 2, and says the data was never copied, naming
+the old `--db` from the backup when there is one. If `install-service`
+already ran, put the build-tree unit back and rerun, or follow §4.1.
+
+What it does, in order:
+
+1. **Preflight**, which changes nothing and must pass whole: the
+   installed `sloth`, `sloth-monitor-up` and `research.db` from `make
+   install`; the current unit's single `ExecStart=` and its flags (below);
+   the source data dir, derived from `--db` (override `SRC_DATA=`), holds
+   only regular files and directories (`db.c` refuses symlinks); no
+   drop-ins under `sloth-sensor.service.d/`; `/var/lib/sloth` absent or
+   empty, and neither it nor `/var/lib` a symlink (the copy would land
+   in whatever it names); free space for the copy plus 10 % and 64 MiB.
+   The monitor radio: the device the hardened unit's `BindsTo=` names
+   (`alfa0`) becomes `SLOTH_IFACE`, and the old unit's
+   `ExecStartPre=… sloth-monitor-up <if>` (every one), a `MON_IFACE=`
+   override and a carried `--iface` allow-list must all agree with it —
+   a different radio, an argument that is not a plain name, or an
+   allow-list leaving the radio out is refused, because systemd cannot
+   take the `BindsTo=` device from `/etc/default/sloth` and the defaults
+   file would contradict the unit. Every other `[Service]` key of the
+   old unit (`Environment=`, another `ExecStartPre=`, `Nice=`,
+   `LimitNOFILE=`, …; all but `ExecStart`, `WorkingDirectory`, `User`,
+   `Group`, `Restart` and the monitor-up line) is printed as
+   `not carried`, in the dry run too, since the hardened unit's own
+   replace them. When the old socket is under `/run/sloth`, that
+   directory's mode and owner are recorded for the rollback (below); a
+   socket in a subdirectory of it, or a symlinked `/run/sloth`, is
+   refused.
+   Entries with group/other bits are listed as a note: the copy drops
+   them (below), the source keeps them.
+2. **Account**: installs `/usr/lib/sysusers.d/sloth.conf` and runs
+   `systemd-sysusers` before anything is stopped.
+3. **Data**: backs up the unit (and `/etc/default/sloth`, if present) as
+   `*.bak-migrate-<stamp>`, stops the service, **copies** (`cp -pR`,
+   never `mv`) the data dir into `/var/lib/sloth`, `chown -R
+   sloth:sloth`, `chmod -R go-rwx`, `chmod 0700`, and compares every
+   file's SHA-256 and the directory list against the source. A mismatch
+   rolls back before the unit is touched. The `go-rwx` is not tidiness:
+   `cp -p` carries the source modes, and `src/secure_file.c` refuses any
+   file or private directory with group/other bits, so a 0644 report or
+   a 0755 `pcap/` would stop the hardened sensor from starting.
+4. **Unit**: writes `/etc/default/sloth` from `packaging/default/sloth`
+   with the carried `SLOTH_ARGS`, installs the hardened unit,
+   `daemon-reload`, `reenable` (so the device `WantedBy=` link exists),
+   and starts it.
+5. **Verify**: the service is active; `/proc/<MainPID>/status` shows
+   `CapEff: 0000000000001000` (CAP_NET_ADMIN only, because the unit has
+   `--hop`; 0 without) and `NoNewPrivs: 1`; `sensor_health` records on
+   `unix:/run/sloth/sloth.sock` over a further `SETTLE_SECS` (default
+   90) show no retune failure whose `chan_retune_reason` is `EPERM` or
+   `EACCES` (or is absent, from a binary that cannot say), and at least
+   one has a non-zero `chan_confirmed`; and the MainPID is unchanged at the end,
+   so it did not restart-loop. One record is not enough: connecting
+   changes `socket_clients`, which is in the record's signature
+   (`src/jsonl.c`), so the first record is emitted the moment the
+   reader connects, usually before any retune has been tried, and the
+   failure this migration risks (no CAP_NET_ADMIN, every retune EPERM)
+   shows only later. The window covers one hop rotation (11 channels
+   (`DEFAULT_CHANNELS`) at the 2 s maximum dwell, about 22 s,
+   `src/wifi_chanhop.c`), and the first failure, each new failure
+   reason and the first confirmed channel each emit a record of their
+   own (`retune_fail_any`, `retune_reason_mask` and
+   `chan_ever_confirmed` are in the signature), so none can hide
+   between heartbeats. Why only `EPERM`/`EACCES`: they are what a
+   missing CAP_NET_ADMIN returns, and nl80211 checks the capability
+   before the channel, so without it every retune fails that way. A
+   channel the regdomain or driver will not take fails with `EINVAL`
+   (`src/jsonl.c` calls it the normal case, #91), under the root unit
+   just the same; the default hop list includes 149–161, which some
+   regdomains refuse, so failing on any non-zero count would roll a
+   healthy sensor back on every attempt. Those reasons are printed as
+   a note and do not fail verify; the confirmed-channel check still
+   catches a radio that never retunes at all. The socket
+   reader starts before the service does, because `sensor_health` is
+   change-only with a 300 s heartbeat, and reconnects until its
+   deadline, because a stale socket left by the old unit refuses the
+   first connect; the budget for the first record (`HEALTH_SECS`,
+   default 330) covers a full heartbeat besides.
+
+**Any failure after the stop rolls back**, and so does a HUP, INT or
+TERM from just before the stop onwards (a dropped SSH session is the
+likely one; the trap is set before the stop so that a signal during it
+is acted on once it returns, rather than leaving the sensor stopped,
+and further signals are ignored while the rollback runs): the previous
+unit and defaults file are restored (a defaults file that did not exist
+is removed), the unit backup is renamed `.rolled-back-<stamp>`,
+`daemon-reload` and `reenable`, the copy is renamed to
+`/var/lib/sloth.rolled-back-<stamp>` (not deleted — the new sensor may
+have written to it), and the old service is started on its old data
+path. It is reported as rolled back only if it is still active on the
+same MainPID after `ROLLBACK_SETTLE_SECS` (default 15, past the
+hardened unit's `RestartSec=10`): with `Restart=always` a unit that
+dies on startup reads active between attempts. Otherwise the tool
+prints `ROLLBACK INCOMPLETE`. One way that would happen is handled:
+the hardened unit's `RuntimeDirectory=sloth` removes `/run/sloth` when
+it stops, and `src/data_socket.c` never creates a socket's directory,
+so an old unit whose socket lived there (the bare `--data-socket`
+default since #136) with nothing of its own to make the directory
+could not bind and would restart-loop. The rollback therefore
+recreates `/run/sloth` with the mode and owner preflight recorded
+(`install -d -m <mode> -o <uid> -g <gid>`) before it starts the old
+unit, when the directory existed then and is gone now. **The old data is never
+modified, in either outcome**; delete
+`data/` by hand once the migrated sensor has run long enough to
+satisfy you. Exit status: 0 migrated or already migrated, 1 failed and
+rolled back, 2 refused by preflight with nothing changed.
+
+How the old flags are carried. The rule is "refuse rather than guess":
+the hardened unit sandboxes the process (`ProtectHome`,
+`ProtectSystem=strict`, `RestrictAddressFamilies=AF_UNIX AF_NETLINK
+AF_PACKET`), so a flag naming a path under `/home` or a `tcp:` socket
+would fail there, and a silently dropped flag changes what the sensor
+does.
+
+| Old flag | What happens |
+|---|---|
+| `--my-ssid`, `--my-bssid`, `--site-label`, `--site`, `--known-mac`, `--iface`, `--db-interval-secs`, `--db-retain-days`, `--db-max-mb`, `--correlate-retain` | carried verbatim into `SLOTH_ARGS` |
+| `--db`, `--pcap-dir`, `--report`, `--report-json`, `--snapshot-out`, `--baseline-in` | already in the hardened `ExecStart` under `/var/lib/sloth`; accepted only when the old path is the same name under the data dir (`sloth.db`, `pcap`, `report.md`, `report.json`, `snapshot.txt`), so the copy lands where the new unit looks; any other name is refused |
+| `--with-research` | replaced by `$(PREFIX)/share/sloth/research.db` from `make install` |
+| `--data-socket unix:…` (or bare) | replaced by `unix:/run/sloth/sloth.sock`; a different old path is reported so its readers can be repointed |
+| `--headless`, `--hop`, `--no-discovery` | already in the hardened `ExecStart` |
+| `--no-privdrop` | dropped — removing it is the point of #153 |
+| `--data-socket tcp:…`, `-o`/`--out`, `--eapol-dir`, `--collect-handshakes`, `--inventory`, `--allow-active`, anything else | refused, exit 2: each is an owner decision in the hardened profile (§3), not a migration step |
+
+Relative paths resolve against the old unit's `WorkingDirectory=`; a
+path containing `..` is refused.
+Quoting, `$VAR`, `%` specifiers and `;` in the old `ExecStart` are
+refused too: `SLOTH_ARGS` is split on whitespace, so a value with a
+space cannot survive the move, and the tool says so instead of
+mangling it.
+
+Every path and command is an environment variable (`ROOT` prefixes
+every host path; `SYSTEMCTL`, `SYSUSERS`, `GETENT`, `CHOWN`, `CP`,
+`SOCAT`, `TIMEOUT`, `PREFIX`, `SRC_DATA`, `MON_IFACE` (must equal the
+`BindsTo=` device), `VERIFY_SECS`,
+`HEALTH_SECS`, `SETTLE_SECS`, `ROLLBACK_SETTLE_SECS`), which is how `make deploy-test` runs it unprivileged:
+`tests/deploy/test_migrate_sensor.sh` builds a scratch root holding a
+fake build-tree unit (written by the test, never read from `/etc`), a
+data dir, a `/proc/<pid>/status`, and stub `systemctl`,
+`systemd-sysusers`, `getent`, `chown` and `socat` that log every call.
+It covers: a dry run leaves the scratch root's tree hash and the call
+log untouched; the flags above carried exactly, `--no-privdrop` and
+every `/home` path absent; the copy's files 0600 and directories 0700
+even where the source had 0644/0755, with the source's modes left
+alone; a corrupted copy caught by checksum before the unit switches; a
+failed verify rolled back to the old unit, defaults and data path, the
+old unit re-enabled and its backup renamed, for each check in turn
+(`chan_retune_failures` 3 `EPERM`; CapEff `0000000000003000`;
+`NoNewPrivs` 0; a MainPID that changes; a unit never active; a 0 record
+followed 2 s later by a 5 `EPERM`; `EACCES`; a count with no reason
+field; `EINVAL` followed by `EPERM`; no confirmed channel), with no
+defaults file left where there was none; `EINVAL` refusals alone
+passing verify with a note; a rollback recreating a `/run/sloth`
+(0750) the hardened unit's stop removed, so an old unit with its
+socket there comes back; an old unit that restart-loops after a
+rollback reported as `ROLLBACK INCOMPLETE`; old `[Service]` keys
+named as not carried; an `--iface` list including `alfa0` carried; a HUP mid-verify, then a second HUP
+during the rollback, rolling back exactly once with the socket reader
+gone; a socket reader that reconnects after a refused first connect; a
+second run that only verifies; a rerun after a rollback; and refusals
+(unknown flag, `-o`, `tcp:` socket, quoting, a renamed `--db`, a `..`
+path, `--eapol-dir`, low space, a non-empty target, a missing `make
+install`, a drop-in, two `ExecStart=`, a non-sloth binary, a symlink in
+the data dir, a symlinked target or `/var/lib`, the hardened unit
+placed by `install-service` with no backup, a backup but no copied
+db, another radio in `sloth-monitor-up` (in the only or a second
+`ExecStartPre=`), a `${SLOTH_IFACE}` argument, a `MON_IFACE=` override,
+an `--iface` list without `alfa0`, a socket below `/run/sloth/`), each
+changing nothing; a dry run on a migrated host makes no mutating call. Each absence check was seen to fail under
+a mutation of the tool (`docs/wiki/log.md`, #153 entries).
+`TOOL_SH="busybox sh"` or `"bash --posix"` runs the tool under another
+shell. `shellcheck -s sh` runs first when it is installed and is clean
+on all three scripts (0.11.0, 2026-10-26); CI does not run `make
+deploy-test` yet.
+
+### 4.1 By hand
+
+The same move without the tool, for a host it refuses. It follows the
+same rules: back up before changing, stop before copying, **copy, never
+move**, verify the copy before switching, and leave the old data where
+it is.
+
+```sh
+cd /path/to/checkout
+sudo make install                                    # binary, helper, research.db
+stamp=$(date +%Y%m%d-%H%M%S)
+u=/etc/systemd/system/sloth-sensor.service
+sudo cp -p "$u" "$u.bak-migrate-$stamp"              # the way back
+[ -f /etc/default/sloth ] && sudo cp -p /etc/default/sloth /etc/default/sloth.bak-migrate-$stamp
+sudo install -D -m 644 packaging/systemd/sloth.sysusers.conf /usr/lib/sysusers.d/sloth.conf
+sudo systemd-sysusers                                # creates the sloth account
+sudo systemctl stop sloth-sensor
+sudo install -d -m 0700 /var/lib/sloth
+sudo cp -pR data/. /var/lib/sloth/                   # the whole dir: db + -wal/-shm, pcap/, report.*, snapshot, v5 backup
+sudo chown -R sloth:sloth /var/lib/sloth
+sudo chmod -R go-rwx /var/lib/sloth                  # secure_file.c refuses group/other bits
+sudo chmod 0700 /var/lib/sloth
+sudo sh -c 'cd data && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2' > /tmp/src.sums
+sudo sh -c 'cd /var/lib/sloth && find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2' \
+    | diff /tmp/src.sums - && echo "copy verified"   # stop here unless this prints
+sudo install -m 644 packaging/systemd/sloth-sensor.service "$u"   # PREFIX=/usr/local; else sed it as install-service does
+sudo install -m 644 packaging/default/sloth /etc/default/sloth
+sudoedit /etc/default/sloth                          # SLOTH_IFACE, SLOTH_ARGS=--my-ssid/--my-bssid/--site-label
+sudo systemctl daemon-reload
+sudo systemctl reenable sloth-sensor
+sudo systemctl start sloth-sensor
+journalctl -u sloth-sensor -f
+```
+
+Then check it as §5 describes. To go back: `sudo systemctl stop
+sloth-sensor`, copy `$u.bak-migrate-$stamp` (and the defaults backup)
+back, `daemon-reload`, `start`; `data/` was never touched.
+
 Notes:
 
-- `mv` the db **and its `-wal`/`-shm` side files** together (the glob
-  does that); SQLite gives the side files the main file's mode and
-  `db.c` refuses a permissive or symlinked one rather than repairing it
-  (#87, "validated, never repaired").
+- `make install-service` is not used here: it overwrites the unit with
+  no backup. Naming the backup `.bak-migrate-<stamp>` is deliberate —
+  it is what lets a later `sloth-migrate-sensor` run recognise the host
+  as migrated and only re-verify it.
+- Copy with the service stopped, so the db and its `-wal`/`-shm` side
+  files are consistent; copying the whole directory keeps them together.
+  SQLite gives the side files the main file's mode and `db.c` refuses a
+  permissive or symlinked one rather than repairing it (#87, "validated,
+  never repaired"), which is what the `go-rwx` is for.
 - A missed `chown` is loud: the first write fails with `owned by another
   user — refusing` and the unit restarts until you fix it. It does not
   degrade quietly.
-- `/etc/default/sloth` is installed with `install -b`; if you had one,
-  the previous copy is at `/etc/default/sloth~`.
 - The old unit's `ConditionPathExists=` is gone on purpose. If the
   binary is missing the unit now fails and says so, instead of being
   silently skipped.
 - `make clean` in the checkout no longer affects the service. `make
   install` is the deploy step.
+- `data/` stays in place as the fallback. Delete it by hand once the
+  migrated sensor has run long enough to satisfy you.
 
 ## 5. Verifying a deployment
 
@@ -360,7 +598,8 @@ under a mutation before it shipped (`docs/wiki/log.md`, #139 entry).
   path and `SO_PEERCRED` are the authentication (owner decision
   2026-09-25, #100).
 - It does not chmod or chown anything the operator owns. The migration
-  recipe does that, once, by hand.
+  (§4) does that, once, run by the owner — and to a copy, never to the
+  original `data/`.
 
 ## Related pages
 
