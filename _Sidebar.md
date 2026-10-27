@@ -21,6 +21,7 @@
 **Engines**
 
 - [[alerts]]
+- [[alert-remediation]]
 - [[beacon-detection]]
 - [[threat-intel]]
 - [[retention]]
