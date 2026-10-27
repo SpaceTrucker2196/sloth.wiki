@@ -5432,3 +5432,139 @@ report events.
   rows before the window, and the drawer keeping a slice's newest keys
   (its read now orders them so); the last two unconditioned "locate and
   remove" steps are conditional on the premises.
+- 2026-10-26 — [[ble]], [[deployment]] §7, [[cli-reference]]:
+  `sloth-ble-scan`, the operator's passive-scan holder for
+  `--bt-monitor`, and `sloth-ble-scan.service`, which runs it for the
+  life of the sensor (owner request: nothing else on the sensor host
+  uses Bluetooth). On the reference host `hcitool lescan --passive`
+  fails with EIO even with bluetoothd masked; the HCI user channel
+  worked (7489 reports from 74 addresses in 60 s, all seen by a
+  concurrent `sloth --bt-monitor`, `ble_own_tx` `never`). The helper
+  (`src/ble_scan/`, not linked into `sloth`) sends only HCI_Reset, Set
+  Event Mask, LE Set Event Mask, LE Set Scan Parameters with the scan
+  type a builder constant 0x00, and LE Set Scan Enable, falling back to
+  the extended pair only on 0x01/0x11; every packet passes an
+  independent gate first. MISSION §2 checked first, and agrees: a
+  passive scan sends no SCAN_REQ (Core Spec v5.4 Vol 6 Part B
+  §4.4.3.1), sloth still sends no HCI command, and the helper is an
+  operator tool like `sloth-monitor-up`; nothing in `research/` says
+  otherwise. The unit: `DynamicUser=yes`, `CAP_NET_ADMIN` only,
+  `AF_BLUETOOTH` only, `Conflicts=bluetooth.service`, `After=` and
+  `PartOf=sloth-sensor.service`, `WantedBy=sloth-sensor.service`; hciN
+  is brought down by the helper's own `--down` (HCIDEVDOWN) inside the
+  sandbox, not by `hciconfig`/`btmgmt` as `+` root. Installed by `make
+  install-service`, never enabled. The sensor's unit gains
+  `AF_BLUETOOTH` (measured: `socket(AF_BLUETOOTH, SOCK_RAW,
+  BTPROTO_HCI)` is `EAFNOSUPPORT` under the old list via `systemd-run
+  --user`, succeeds under the new one; `PrivateNetwork=yes` also
+  `EAFNOSUPPORT`, so the helper's unit has none); the monitor bind's
+  `CAP_NET_RAW` is held, since `bt_monitor_open()` precedes
+  `privdrop_apply()` in `src/main.c`. `sloth-migrate-sensor` carries
+  `--bt-monitor` instead of refusing it. Seen red under one mutation
+  each, restored byte-identical (sha256 checked): the builder's
+  `BLES_SCAN_TYPE_PASSIVE` set to 0x01 (two builder tests); the
+  gate's legacy scan-type check dropped, and separately its per-PHY
+  check (`test_gate_refuses_every_transmitting_command`);
+  `src/ble_scan/ble_scan_cmd.c` appended to `CORE_COMMON_SRCS`
+  (`test_helper_is_not_linked_into_sloth`); in the unit
+  `CAP_NET_RAW` added to the bounding set, `AF_INET` to the families,
+  a `PrivateNetwork=true` line, a `+` on `ExecStartPre`, `/home/` in a
+  comment, `Conflicts=` removed, `WantedBy=multi-user.target`; in the
+  sensor's unit a `Requires=sloth-ble-scan.service` line and
+  `AF_BLUETOOTH` removed; a `systemctl enable` recipe line in
+  `install-service`; and the `--bt-monitor` branch removed from the
+  migration (the new `bt-monitor-carried` deploy case, exit 2).
+  `systemd-analyze verify` clean and `security --offline=true` 1.3 OK
+  on a copy. Not run on hardware here: the host test is the owner's.
+  Measured, parent (49adbb0) to this tree: `make test` 35154 to 35379
+  assertions, `make deploy-test` 401 to 403, each 0 failed.
+- 2026-10-26 — [[ble]], [[deployment]] §2/§3.5/§7, [[cli-reference]]:
+  the `sloth-ble-scan` review. **AF_BLUETOOTH leaves the sensor's
+  shipped unit**: with the family allowed, a compromised sensor with no
+  capabilities could bind a raw HCI socket (Inquiry and Remote Name
+  Request pass `hci_sec_filter`) or connect an L2CAP one and make an up
+  hciN transmit, so it moves to the opt-in drop-in
+  `packaging/systemd/sloth-sensor.service.d/bt-monitor.conf`, which
+  `make install-service` places inert in `share/sloth`, §7.1 copies
+  into place, and `sloth-migrate-sensor` writes (and removes on
+  rollback) only for a unit carrying `--bt-monitor`; that the list
+  merges was measured on systemd 262 with AF_INET. **A No-Op is not a
+  restart**: Command Complete for opcode 0x0000 (§7.7.14) no longer
+  re-arms; only a Hardware Error does. A Hardware Error during the
+  sequence itself now retries from the Reset within the 5-per-60 s
+  budget instead of exiting. The decisions — the sequence, the 0x01 /
+  0x11 fallback and nothing else, the disable per mode, the re-arm
+  decision, argv — are a pure step function in `ble_scan_cmd.c`, tested
+  with hand-built events. At start an `ENODEV` / `EBUSY` bind is retried
+  for 30 s (boot ordering), and `--down` on an unregistered hciN is not
+  an error. The `sloth` link recipe now fails, and deletes the binary,
+  if `nm` finds a `bles_` symbol or a sloth source names the builder;
+  the Makefile text test missed `CORE_COMMON_SRCS += $(BLE_SCAN_SRCS)`.
+  `make install` installs the helper on Linux only. Docs: `Conflicts=`
+  runs both ways — starting bluetoothd, including by D-Bus activation,
+  stops the scan cleanly and it does not restart, so the mask is
+  required (measured with two user units on systemd 262); stopping
+  bluetoothd with links up sends their disconnects; `WantedBy=` pulls
+  the scan in, `PartOf=` only carries stops and restarts, and an
+  automatic restart of a crashed `Restart=always` unit restarted its
+  `PartOf=` dependant (measured, SIGSEGV, systemd 262); the journal
+  check greps the helper's lines. The unit tests now count every
+  single-value hardening key (the last assignment wins), allow only
+  the two Exec lines, refuse `Group=` / `SupplementaryGroups=` /
+  writable paths and an empty `SystemCallFilter=`, and make `[Install]`
+  an allow-list. Seen red under one mutation each, restored
+  byte-identical (sha256): the 0x0000 clause put back
+  (`test_nop_never_restarts_the_scan`); `(phys & ~0x05u)` dropped (the
+  new 0x03 and 0x07 cases); 0x0C added to the fallback statuses; the
+  extended disable swapped for the legacy one; the HW-error retry
+  removed from `bles_after_establish`; ENODEV dropped from
+  `bles_bind_transient`; the `--delay` bound moved to 61; the empty-dev
+  check removed; a Command Status 0x00 accepted as an answer; the link
+  check, with `ble_scan_cmd.c` in `CORE_COMMON_SRCS` plus a bare
+  `bles_build` reference in `src/main.c`, and separately with the header
+  included from `src/alerts/rules_ble.c`; in the scan unit, each
+  appended: `ProtectSystem=false`, `NoNewPrivileges=false`,
+  `PrivateDevices=false`, `ExecStartPost=+/bin/sh -c true`,
+  `ExecStopPost=!/usr/bin/hciconfig hci0 up`, `SupplementaryGroups=sloth`,
+  `ReadWritePaths=/var/lib/sloth`, an empty `SystemCallFilter=`,
+  `Group=sloth`, `WantedBy=bluetooth.target`, `WantedBy=sloth-sensor.service
+  multi-user.target`, `RequiredBy=sloth-sensor.service`,
+  `Alias=bt-scan.service`; `AF_BLUETOOTH` back in the sensor's list; a
+  second key in the drop-in, and the drop-in as a deny list; the
+  Makefile installing the drop-in into the unit dir, and the
+  helper's install line unguarded; in the migration, the flag not
+  recorded, the rollback keeping the drop-in, and the drop-in written
+  for every unit. Judged wrong in part: the `SLOTH_BLE_HCI`-empty case —
+  `${VAR}` is always exactly one argument, so an empty setting is `""`,
+  a usage error (exit 2, not restarted), which is now tested rather
+  than defaulted to hci0. Not run on hardware here. Measured, parent
+  (4b87d52) to this tree: `make test` 35379 to 35582 assertions, `make
+  deploy-test` 403 to 409, each 0 failed.
+- 2026-10-26 — [[deployment]] §2, §4.4, §7.1, [[ble]], [[cli-reference]]:
+  `sloth-ble-scan` integrated onto main (8b938ff, after the libpcap
+  setter checks and the non-blocking monitor poll) with the review's
+  findings fixed. `make install-service` put `packaging/default/sloth`
+  over `/etc/default/sloth` with `install -b`, so §7.1's own `sudo make
+  install install-service` would have run the sensor without the site's
+  `SLOTH_ARGS` (confirmed with `DESTDIR`); it is now no-clobber like
+  slothweb's (`[ -e … ] ||`), and the units, the sysusers fragment and
+  the inert drop-in are still replaced, being the shipped artefact.
+  Build, gate and write are one `bles_send()` with a writer `main.c`
+  supplies, the helper's only `send()`, tested with a recording writer
+  and a scan of `main.c`. `tests/test_unit_file.c`'s lookups are
+  NULL-safe (a missing key had made `strcmp(NULL)` end the suite with
+  SIGSEGV, seen on the old scanner with `NoNewPrivileges=` deleted), and
+  the scan unit's `[Service]` is an allow-list with one `Environment=`.
+  The reference host's hand-made `10-bluetooth-monitor.conf` is removed
+  in §7.1, and after a §4.4 migration, so one drop-in grants
+  `AF_BLUETOOTH`. Seen red under one mutation each, restored
+  byte-identical (sha256 checked): `install -b` restored on
+  `/etc/default/sloth` (2 failed); the gate dropped from
+  `bles_write_gated()` (8); a byte flipped between the build and the
+  gate in `bles_send()` (24); a second `send()` in `disable()` (1);
+  `hci_write()` calling `write()` (2); `NoNewPrivileges=` deleted from
+  the scan unit (2 failed, rc 2, the key named, not rc 139);
+  `DeviceAllow=/dev/mem rw` added (1); `Environment=LD_PRELOAD=…` added
+  (2). Measured, parent (8b938ff) to this tree: `make test` 35157 to
+  35681 (35585 with the two slice commits alone), `make web-test` 84650
+  to 84650, `make deploy-test` 401 to 409, each 0 failed.
