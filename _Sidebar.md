@@ -71,6 +71,7 @@
 - [[jsonl-schema]]
 - [[data-socket-exposure]]
 - [[slothweb]]
+- [[capture-scope]]
 - [[deployment]]
 - [[sqlite-schema]]
 - [[ring-buffers]]
