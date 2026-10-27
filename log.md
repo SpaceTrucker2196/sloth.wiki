@@ -5618,3 +5618,26 @@ report events.
   only its current columns' widths; the move from the build before
   touches only that build's four keys. `test_prefs.c`'s census reads a
   control's id in any attribute order and covers the toggle buttons.
+- 2026-10-27 — [[architecture]] *Test discipline → Temporary files*:
+  `make test` and `make web-test` clean up after themselves. Every test
+  path goes under `$TMPDIR` (`tests/tmp_dir.h`, `web/tests/wt_tmp.h`);
+  each runner points `TMPDIR` at a private run directory, removes it at
+  exit and fails the run on anything left in it (`LEAK: <path>`); the
+  make recipes wrap that in an outer `mktemp -d` for crashes. Fixed the
+  leaks the guard found: 13 entries a passing run used to leave in
+  `/tmp` (the shared `sloth_db_*`, `sloth_jsonl_*`, `sloth_regjsonl_*`,
+  `sloth_snap_*`, `sloth_alert_inv_*` files, the `sloth_pcap_*` and
+  `sloth_cap_*` directories, and five export directories cleaned by name
+  that the #92 slice 3 manifest kept from emptying, including the fixed
+  `/tmp/sloth_evexport_test`, now an `mkdtemp` name). No `src/` change.
+- 2026-10-27 — [[architecture]] *Temporary files*, review fixes: an
+  interrupted run cleans up (the make recipes trap INT/TERM/HUP into
+  their EXIT trap; both runners remove their directory on SIGINT,
+  SIGTERM and SIGHUP through a `vfork()`ed `rm`, after `fork()` hung in
+  a handler). A long `TMPDIR` no longer puts the run directory outside
+  make's: the outer base is `$TMPDIR` only up to 19 characters, from
+  one `TEST_TMP_DIR_MAX` passed to the runners as `-D`. A run directory
+  that cannot be removed fails the run; a 0500 directory a failed test
+  left is opened up first. `make bench` runs inside the outer directory
+  and honours `$TMPDIR`. `test_data_socket.c`'s `spec[80]` truncated the
+  socket path under a longer `TMPDIR`. New `tests/test_tmp_dir.c`.
