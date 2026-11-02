@@ -5658,6 +5658,25 @@ report events.
   page's CSP gains `img-src data:` and nothing else; the no-external-
   reference test admits exactly those two forms (seen red with an
   `<img src="/icon.png">` and with a stylesheet `<link>`).
+- 2026-10-27 — [[vendor-research]] (new page), [[slothweb]], `web/README.md`,
+  `web/data/SOURCE.md`: the drawer's and Lookup's "vendor research"
+  section under the OUI card (owner request 2026-10-27). One cited
+  Markdown file per OUI holder in `web/data/vendors/` (front matter,
+  summary, numbered sources, a confidence word per field, `unknown`
+  where nothing is documented), compiled into the binary by
+  `web/tools/vendorkb.c` into `build/web/web_vendorkb_table.c` (never
+  committed); the build refuses a file with a dangling `[n]`, a missing
+  field or a name not its file's, naming the file. Lookup by the IEEE
+  name with spelling folded (`web_vkb_norm()`), `/api/device/{mac}` and
+  `/api/lookup` gain `"vendor_research"`, `web/ui/app.js` draws it as
+  text with sources as plain lines (no link). Three sample entries
+  (Murata Manufacturing, AMPAK Technology, Tesla) written from the
+  companies' own pages, Wikipedia, board documentation, iFixit and NCC
+  Group; FCC grantee codes left `unknown` because the FCC ID databases
+  were not reachable from the session. `web/tests/test_vendorkb.c`
+  holds every entry to the committed registry. The research set (the
+  reference host's 163 vendors and the ~120 commonest) follows in later
+  slices.
 - 2026-11-01 — [[wiki-maintenance]]: `wiki_sync.sh` flattens a
   `docs/wiki/<dir>/` subdirectory onto the flat GitHub wiki
   (`<dir>-<page>`, `<dir>/README.md` as `<dir>`), rewriting the links
@@ -5791,3 +5810,83 @@ report events.
   findings apart; `--help` names `/api/ble`, `/api/ble/alerts` and
   `/api/ble/ADDR`; the drawer header has the `bundle-btn-ble` hook for
   the copy-JSON bundle. Each seen red under a named mutation.
+- 2026-11-01 — [[vendor-research]], [[slothweb]], `web/README.md`: the
+  research set. 277 entries in `web/data/vendors/`, written by two
+  research sessions from the sources each cites and checked against
+  those sources; the merge re-fetched the cited pages of ten more
+  entries (no web search: that budget was spent) and found every
+  checked claim. 160 of the reference host's 163 vendor names (1667 of
+  1672 devices) find an entry; SJI Industry Company, Reliance
+  Communications LLC and SJIT Co., Ltd. are pending, because no public
+  documentation ties them to a company (the registry gives only
+  addresses shared with other registrants, which is not documentation
+  that they are one). `web/data/vendors/COVERAGE.md` lists both sides,
+  `REFERENCE_HOST.txt` the reference list with device counts, and
+  `test_coverage_matches_reference_and_entries` holds the three
+  together. Where both sessions covered one company, one file per IEEE
+  string was kept (Roku: the file with every field cited; Alps Alpine
+  dropped for the entry with documented silicon; six alias overlaps
+  left to the file named for each string). The generator passes over
+  `COVERAGE.md` by name; the entry count is a `count:vendors` marker
+  that `make docs-counts` rewrites and `tests/test_docs_consistency.c`
+  checks.
+- 2026-11-02 — [[vendor-research]], [[slothweb]], `web/README.md`: the
+  research set's review. A source line now ends at its access date and
+  a source marked as not reached or not supporting its claim is refused:
+  the notes never reached the drawer, which showed 92 such sources as
+  accessed. A source no `[n]` cites is refused, not noted: the 86 such
+  sources (every one of them among the 92) were dropped and the lists
+  renumbered, and the other six, cited registry sources checked against
+  the committed `oui.csv`, now cite that copy (each claim re-checked
+  against it). A new `affiliates`
+  field holds separate companies of an entry's group that registered
+  blocks under their own names (34 strings moved from `aliases`, among
+  them AUMOVIO's European and Malaysian entities, the Raspberry Pi
+  Foundation, Shenzhen Tenda and Technicolor (China)); a MAC found
+  through one is flagged `"affiliate":true` and its country, parent and
+  founded go out as `unknown`. Content fixes after fetching the cited
+  pages: Amazon Fire 7 SoCs by generation, SparkLAN's Bluetooth version
+  (stated only for WPEA-152GN(BT)), Mitsumi DWM-W028's Foxconn ODM and
+  AR6014G, Vantiva's Quantenna and Marvell parts, Murata's Type-to-chip
+  pairs, Bilian's TS16949, HUMAX Networks' sister-company silicon and
+  CVEs out of its fields. `REFERENCE_HOST.txt` and `COVERAGE.md` keep
+  names only, no device counts; the coverage test checks every
+  reference name against the registry, the Have paths and the count
+  line; `test_generator_refuses_each_defect` runs the built generator
+  over fixtures. Each new check seen red under a named mutation, the
+  files restored byte for byte.
+- 2026-11-02 — [[vendor-research]], [[slothweb]]: the FRRS record's SCS
+  `certification_fcc` reads the registrant's vendor research entry
+  (`fcc_grantee` with its source lines; none for an affiliate, a
+  registrant without an entry, an entry without a code, an address in
+  no block), `docs/web-frrs-spec.md` §4.2's hook wired. `microsoft.md`
+  folded into `microsoft-corporation.md` (one registrant, four registry
+  spellings; 276 entries then); the
+  page writes no confidence word after `unknown`; Raspberry Pi's
+  summary loses a clause its source does not hold (re-fetched), SparkLAN's
+  found_in names DeviWiki, Espressif's randomisation is `inferred` and
+  its block counts come from the committed registry copy (319 and 1,
+  ieee-data 20260625, not the live list's 355 and 19). The README points
+  at Lookup for the section, the demo being locally administered. New
+  checks seen red: the affiliate branch and the source marking removed
+  from `f_cert()`, `Microsoft` dropped from the merged entry's aliases,
+  the `unknown` test removed from `vendorResearch()`.
+- 2026-11-02 — [[slothweb]]: the FRRS Report's RSSI against time
+  (owner ruling on `docs/web-frrs-spec.md` Q7: "Keep, bounded").
+  Three gauges in the existing tiers, `rf.rssi.sta` (`probe_client`),
+  `rf.rssi.bssid` (`beacon`, and `assoc`, whose signal is the AP's
+  frames) and `rf.rssi.ble` (`ble_device` with `has_rssi`), each
+  sampled only from a record heard within 10 s of its `ts`; the minute
+  tier keeps them `--web-retain-days` (30 d), the device class's
+  `--web-max-keys` bounds them with its eviction, counted on
+  `/api/health`; Monitor's scope; not scored by A1. `series_rssi` in
+  the Report is the last 24 h in 48 half-hour cells with min and max,
+  drawn as a text sparkline in the TUI's glyphs and heat ramp; "not
+  kept" is gone. A sloth gauge, not a calibrated measurement. Each
+  absence assertion seen red under a named mutation.
+- 2026-11-02 — [[architecture]], `README.md`: a Mermaid system map
+  replacing an auto-generated one the owner shared, which routed every
+  input through `sensors.c` and left out slothweb's read of `sloth.db`,
+  the monitor-radio and Bluetooth capture paths, `sloth-ble-scan`, the
+  compiled knowledge (assessments, vendor research, registries) and the
+  triage/TACDB store.

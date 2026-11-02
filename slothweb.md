@@ -101,9 +101,22 @@ re-implements), `src/top_hosts.c` (what `conn_count` counts),
 and for the Alerts page, `web/src/web_alerts.c`, `web/src/web_alertdb.c`,
 `web/src/web_alertfmt.c`, `web/tools/alertkb.c`, `src/alerts/` (the
 detail formats audited), `include/sloth_alerts.def`,
-`docs/views/alerts.md`, `research/` and [[alert-remediation]].
+`docs/views/alerts.md`, `research/` and [[alert-remediation]]; and for
+the vendor research section, `web/data/vendors/*.md`,
+`web/tools/vendorkb.c`, `web/src/web_vendorkb.h`,
+`web/src/web_vendorkb.c`, `web/tests/test_vendorkb.c` and
+[[vendor-research]].
 
-**Last updated**: 2026-11-02 (the BLE view rebased onto triage: slothweb.db v7 after triage's v6, a flood evicting plain rows before HID and watchlisted ones, counts that only move up, the `bundle-btn-ble` hook); 2026-11-02 (the BLE view: the TUI's `[*]` at parity, slothweb's own tables from the stream, slothweb.db v7, the Bluetooth SIG assigned numbers under `web/data/btsig/`; on review, sloth's own count in the header, `standing floods` for what the web can count, a seeded finding whole and resolved in place, the BLE rows inside `--web-max-mb`); 2026-11-02 (triage second review: folding not refusing, the recommendation's bar, the import bounded and prepared, the installed assessments); 2026-11-02 (triage and TACDB review fixes: "follow recommended" reads the assessments' real vocabulary, the import refuses a file without its header and end line and never leaves a transaction open, deleted rows and imported triage bounded); 2026-11-01 (alert triage and the FRRS emitter record: slothweb's first write routes, POST and same-origin only, `--web-read-only` and `--web-assessments`, slothweb.db v6, the TACDB tab, [`docs/web-frrs-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-frrs-spec.md)), 2026-10-27 (the sloth icon in the header and as the favicon, inline data: PNGs admitted by `img-src data:`); 2026-10-27 (kept settings: every control a viewer
+**Last updated**: 2026-11-02 (the FRRS Report's RSSI series, `rf.rssi.sta` / `.bssid` / `.ble`, owner ruling on Q7); 2026-11-02 (the BLE view rebased onto triage: slothweb.db v7 after triage's v6, a flood evicting plain rows before HID and watchlisted ones, counts that only move up, the `bundle-btn-ble` hook); 2026-11-02 (the BLE view: the TUI's `[*]` at parity, slothweb's own tables from the stream, slothweb.db v7, the Bluetooth SIG assigned numbers under `web/data/btsig/`; on review, sloth's own count in the header, `standing floods` for what the web can count, a seeded finding whole and resolved in place, the BLE rows inside `--web-max-mb`); 2026-11-02 (vendor research review: affiliates, every
+listed source cited and read, the generator's refusals tested, the
+reference list without device counts); 2026-11-02 (triage second review: folding not refusing, the recommendation's bar, the import bounded and prepared, the installed assessments); 2026-11-02 (triage and TACDB review fixes: "follow recommended" reads the assessments' real vocabulary, the import refuses a file without its header and end line and never leaves a transaction open, deleted rows and imported triage bounded); 2026-11-01 (alert triage and the FRRS emitter record: slothweb's first write routes, POST and same-origin only, `--web-read-only` and `--web-assessments`, slothweb.db v6, the TACDB tab, [`docs/web-frrs-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-frrs-spec.md)); 2026-11-01 (the vendor research
+set: <!-- count:vendors -->276<!-- /count --> entries, most of the
+reference host's vendors covered and the rest pending, `COVERAGE.md`); 2026-10-27 (the sloth icon in the header and as the favicon, inline data: PNGs admitted by `img-src data:`); 2026-10-27 (the vendor
+research section under the drawer's and Lookup's OUI card, one cited Markdown file per OUI holder
+in `web/data/vendors/` compiled in at build time, `{found:false}` and
+"no research yet" for a vendor without one, [[vendor-research]]; the
+glyph layer, slice V0 of `docs/web-visual-spec.md`, below; kept
+settings: every control a viewer
 can change kept per browser under `slothweb.v1.*`, each table's widths
 and sort among them, the address still winning, a reset per table and
 one for everything, and its review: a link's filters and scope applied
@@ -650,6 +663,23 @@ The full account is in
   strip, the week heatmap, the episodes) opened from a row or an
   anomaly card, and Lookup. `textContent` only; no request off the
   page's own server.
+- **Vendor research (2026-10-27).** Under the OUI card, in the drawer
+  and on the Lookup card: what `web/data/vendors/` documents about the
+  block's holder (kind, country, parent, founded, device classes,
+  products found carrying it, radios, documented silicon, FCC grantee
+  codes, randomisation, security notes, summary, numbered sources),
+  each field with a confidence word and every claim with a `[n]`,
+  compiled in by `web/tools/vendorkb.c`; `"vendor_research"` on both
+  routes, `{found:false}` and "no research yet for <name>" for a
+  vendor without a file. Sources as plain text lines, never links.
+  <!-- count:vendors -->276<!-- /count --> entries today, covering most
+  of the reference host's vendor names; the rest are pending because
+  nothing public ties them to a company (`web/data/vendors/COVERAGE.md`
+  lists both and carries the totals, held to the lists by the test). A
+  registrant that is a separate company in an entry's group (an
+  affiliate) finds the entry marked as another company's, its country,
+  parent and founded left unknown. [[vendor-research]] has the format,
+  the coverage and the rules the build enforces.
 
 ## M5: WiFi, History and the SQL box
 
@@ -1047,7 +1077,6 @@ element id.
 `src/views/dashboard_primitives.c` (`draw_sparkline_at()`),
 `web/tests/test_tui_colors.c` (the pinning mechanism),
 `web/tools/palette.c` (the generator shape, for contrast).
-**Last updated**: 2026-10-27.
 
 ## Triage and the FRRS record (2026-11-01)
 
@@ -1094,7 +1123,19 @@ the routes with their request and response shapes are
   emitter in a bounded in-memory ledger, and slothweb's own baselines
   and episodes. Every field names its source; absent is *not observed*.
   It says, every time, that a single passive sensor has no location
-  axis and that sloth decrypts nothing.
+  axis and that sloth decrypts nothing. The Report's signal item plots
+  RSSI against time (Q7, owner ruling 2026-11-02 "Keep, bounded"): three
+  gauges, `rf.rssi.sta` (probe requests), `rf.rssi.bssid` (beacons and
+  the AP's association frames) and `rf.rssi.ble` (advertisements), each
+  the signal sloth last heard as a record reports it, sampled only while
+  the record's `last_seen` is fresh. They sit in the existing tiers (the
+  minute tier's 30 days, `--web-retain-days`), in the device class's
+  keys under `--web-max-keys` with its eviction, Monitor's scope, and
+  are not scored for anomalies. The record carries the last 24 h in 48
+  half-hour cells with min and max, drawn on the alert page and in the
+  drawer as the TUI's sparkline glyphs in its heat ramp; "no samples"
+  when there are none. A receiver's own figure, not a calibrated
+  measurement, and the record says so.
 - **The TACDB tab**: units with subordinate units, platforms by
   nomenclature, each with its emitters (each opening its EC/S and
   Report), suggestions from sloth's own correlations (sequence-counter
@@ -1132,7 +1173,7 @@ seven one-line guarded hook points, so the parallel slices changing
 `web/src/web_frrs_report.c`, `web/src/web_frrs_tacdb.c`,
 `web/ui/frrs.js`, `web/tests/test_frrs.c`, the owner's request of
 2026-10-27.
-**Last updated**: 2026-11-02 (second review: history and the table's
+**Last updated**: 2026-11-02 (the Report's RSSI against time: `rf.rssi.*`, Q7 answered); 2026-11-02 (second review: history and the table's
 cap fold instead of refusing, no row for an unchanged write, noise
 recommended only for a high false-positive risk and a noisy count, the
 import prepared once and bounded at 1,000 triage lines, imported `by`
@@ -1167,7 +1208,15 @@ is kept in the module rather than as a per-address series in the
 rollup: that class is 512 keys shared with the Wi-Fi tables, and a
 resident random-address device is a new key every fifteen minutes.
 Two global series do enter the rollup, `ble.devices` and
-`ble.adv_rate`, from `sensor_health`, both Monitor's.
+`ble.adv_rate`, from `sensor_health`, both Monitor's. Since the owner's
+Q7 ruling (2026-11-02) one per-address series does too, `rf.rssi.ble`,
+for the FRRS Report's signal against time, in that shared device class
+as the ruling asked ("capped by its existing key limits"): the class
+evicts its least recently seen key, so a stream of rotating addresses
+pushes out the quiet keys first, BLE and Wi-Fi alike, and a Wi-Fi
+device heard every pass is not among them; each eviction is counted on
+`/api/health` (`key_evictions.device`). The advertising rate stays in
+the module.
 
 The tab (key `0`) is the TUI view at parity: the same columns with the
 TUI's own cell strings (`type_ch`, `count_cell`, `age_cell`, the HWS
@@ -1329,6 +1378,7 @@ unix socket in a fresh temporary directory, or a loopback TCP port.
 | the query language, bounded, one bound statement, fuzzed | `test_query.c`, `test_query_terms`, `tests/fuzz/fuzz_web_query.c` |
 | OUI table generated, never committed, build without it | `test_oui.c`, `test_builtin_table` (the default build `ieee`, an empty `WEB_OUI_DIR` `sloth`); `/build/` keeps the generated table out of git |
 | the committed registry (2026-10-26) | `test_committed_registry_matches_source`, `test_committed_registry_builds_in_time`, `test_second_file_after_many_names`, `test_update_oui_is_never_automatic` |
+| vendor research under the OUI card (2026-10-27) | `test_vendorkb.c`: every entry complete, cited and named for an exact registry `Organization Name`, its affiliates too; the lookup folding spelling and flagging an affiliate; `"vendor_research"` on the drawer and Lookup, without the entry's country, parent and founded for an affiliate, `{found:false}` without a file; the page drawing it as text; the generator refusing each defect (`test_generator_refuses_each_defect`); `COVERAGE.md`'s Have and Pending lists together the reference host's list, every Have name finding its entry and the count line equal to the lists (`test_coverage_matches_reference_and_entries`) |
 | passive names, PTR cache, v4 migration | `test_ptr.c`, `test_v3_file_is_migrated`, `test_v3_failed_step_leaves_file_unchanged`, `test_passive_ptr_rows`, `test_newer_file_refused` |
 | A4 and the durable A2 | `test_a4_unknown_vendor`, `test_a4_off_without_the_ieee_table`, `test_a4_burst_is_one_episode`, `test_a2_durable_first_seen`, `test_device_z_now` |
 | routes, strict validation, presence, drawer, Lookup, page | `test_devices.c` |
