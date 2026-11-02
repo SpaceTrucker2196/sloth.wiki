@@ -5741,3 +5741,53 @@ report events.
   assessments and `slothweb.service` passes `--web-assessments`
   ([[deployment]] §6). Each seen red under its mutation (the commit
   lists them).
+- 2026-11-02 — [[slothweb]], [[ble]], [[capture-scope]]: the BLE view
+  in slothweb (owner request "add bluetooth to the web ui"). A tab
+  (key `0`) at TUI parity with `[*]`: the same columns and cells, one
+  colour a row (bright for HID or watchlist), the header, rotation-hints,
+  empty-state and legend lines verbatim; a drawer in the TUI detail's
+  order plus the PDUs, PHYs, a 24 h presence strip, the rate and the
+  `hid_oui` findings; the address in words as a column; every column a
+  server sort word; the findings table; a `bluetooth` block in Health;
+  a `ble advertisers` tile on the Overview and a `ble` pill in the
+  strip. slothweb keeps the rows itself (`web/src/web_ble.h`: the
+  stream's `ble_device` / `ble_alert` / `sensor_health` members; sloth.db
+  has no BLE table) and persists them in slothweb.db v7 (`ble_device`,
+  `ble_alert`, additive migration from the triage slice's v6, with its
+  tests on a v6 file holding triage rows). The
+  Bluetooth SIG assigned numbers (company identifiers, 16-bit service
+  UUIDs, appearance values) are committed as CSVs under
+  `web/data/btsig/` with a SOURCE.md and compiled in by
+  `web/tools/btsig_gen.c`; `web/tools/update_btsig.sh` refreshes them
+  from a given directory and never fetches. Two global metrics,
+  `ble.devices` and `ble.adv_rate`, both Monitor's. `/api/ble`,
+  `/api/ble/alerts`, `/api/ble/{addr}`; out_of_scope under Local.
+  On review, before it shipped: a resolve on a seeded finding resolves
+  the stored row instead of writing a second; `ble_alert` gained
+  `n5..n7` and `detail` inside v7 (unreleased), so a seeded flood keeps
+  its fresh count, rate, window and citation line and a `hid_oui`
+  finding its address; the header's count is sloth's `ble_devices` and
+  `flood keys` became `standing floods`, which is what the web can
+  count; the BLE tables are in `--web-max-mb`'s ceiling (unflagged
+  advertisers before keyed history, the row cap 8 × 1024 and flagged
+  rows last); a failed write re-dirties its batch; the SIG generator
+  escapes `?`; `/api/live`'s `ble` member is sized for its worst case;
+  `ble.devices` is sampled with an Ubertooth alone; the 5 s refresh
+  keeps rows a "more" brought in; and every sort word is tested in both
+  directions. Each new test seen red under a named mutation.
+- 2026-11-02 — [[slothweb]], [[ble]]: the BLE view rebased onto the
+  triage slice. Both bumped slothweb.db to v6; triage keeps v6, the BLE
+  tables become v7 (`v6 -> v7`, additive, one `BEGIN IMMEDIATE`), tested
+  on a v6 file holding a triage row and a TACDB platform, on a v5 file
+  through both steps, and with the failure that leaves a v6 file
+  unchanged. BLE keeps key `0`; TACDB, after it, carries no digit. The
+  demo's three FRRS advertisers now use sloth's own words (`iface`
+  `bluetooth-monitor`, `est_ptx_source` `ble_ad_tx_power` / `assumed`).
+  Review fixes: an address flood evicts the oldest row with neither a
+  HID flag nor a watch category (the oldest of all only when every row
+  is flagged), so the rows that matter stay in memory and reach the
+  store; a row's `adv_count` and `last_seen` only move up, as the
+  store's upsert keeps them; the start notice counts advertisers and
+  findings apart; `--help` names `/api/ble`, `/api/ble/alerts` and
+  `/api/ble/ADDR`; the drawer header has the `bundle-btn-ble` hook for
+  the copy-JSON bundle. Each seen red under a named mutation.

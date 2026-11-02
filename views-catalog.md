@@ -10,7 +10,7 @@ generated from — #117), `docs/views/README.md` and all `docs/views/*.md`.
 **Count**: `VIEW_COUNT` = **<!-- count:views -->36<!-- /count -->**. Every key below is a row of
 `include/sloth_views.def`; if the two disagree, the `.def` is right.
 
-**Last updated**: 2026-10-26 (#150 review: the clip counts wide glyphs as two cells, a cut row ends with `›`, Research's sources and the Interfaces health strip break onto rows instead of being cut); 2026-10-23 (#150: list views size their page from the cursor and clip table rows at the edge, banners above them wrap; Twins keeps Flags whole at 100 columns); 2026-10-21 (#144 slice 4: `*` BLE, the first punctuation view key); 2026-10-15 (#117 — keys and count now generated from `sloth_views.def`).
+**Last updated**: 2026-11-01 (the `*` BLE row names slothweb's BLE tab, key `0`); 2026-10-26 (#150 review: the clip counts wide glyphs as two cells, a cut row ends with `›`, Research's sources and the Interfaces health strip break onto rows instead of being cut); 2026-10-23 (#150: list views size their page from the cursor and clip table rows at the edge, banners above them wrap; Twins keeps Flags whole at 100 columns); 2026-10-21 (#144 slice 4: `*` BLE, the first punctuation view key); 2026-10-15 (#117 — keys and count now generated from `sloth_views.def`).
 
 ---
 
@@ -52,7 +52,7 @@ generated from — #117), `docs/views/README.md` and all `docs/views/*.md`.
 | `y` | KARMA     | [karma.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/karma.md) | KARMA / PineAP candidate table (#30) |
 | `z` | RADIUS    | [rogue-radius.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/rogue-radius.md) | 802.1X EAP method / identity-leak table (#31, #38) — see [[enterprise-rogue]] |
 | `c` | FragAttacks | [fragattack.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/fragattack.md) | per-BSSID FragAttacks counters (#75) — see [[fragattacks]] |
-| `*` | BLE | [ble.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/ble.md) | BLE advertisers per sensor, HID / watchlist flags, `Enter` detail (#144 slice 4) — see [[ble]]. `*` because every letter and digit is taken |
+| `*` | BLE | [ble.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/ble.md) | BLE advertisers per sensor, HID / watchlist flags, `Enter` detail (#144 slice 4) — see [[ble]]. `*` because every letter and digit is taken. In [[slothweb]] the same view is the BLE tab (key `0`), at parity |
 | `f` | Research  | [research.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/research.md) | the cited source behind each alert that fired (#73) — see [[research-corpus]] |
 | `?` | Help      | — | keybindings, version, and the embedded-data disclosures |
 
