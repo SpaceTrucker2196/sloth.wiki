@@ -10,7 +10,7 @@ updates the wiki in the same change.
 **Sources**: `.github/scripts/wiki_sync.sh`,
 `.github/workflows/wiki-sync.yml`, `docs/CLAUDE.md`, `agents/AGENTS.md`.
 
-**Last updated**: 2026-11-01 (subdirectory pages flattened, the sync under test); 2026-10-15.
+**Last updated**: 2026-11-02 (`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/doc.md)` links to docs/; 2026-11-01 subdirectory pages flattened, the sync under test); 2026-10-15.
 
 ---
 
@@ -27,7 +27,8 @@ saying exactly this.
 
 - `index.md` → `Home.md` (GitHub's landing page name).
 - YAML front matter is stripped.
-- `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/…)`, `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/personas/…)`, `](https://github.com/SpaceTrucker2196/sloth/blob/main/…)` become absolute
+- `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/…)`, `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/personas/…)`, `](https://github.com/SpaceTrucker2196/sloth/blob/main/…)` and any other
+  `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/doc.md)` (a document in `docs/` beside the wiki) become absolute
   `blob/main` URLs (the wiki has no repo tree beside it).
 - `](sibling)` → `](sibling)` (wiki page links).
 - `[[wiki-links]]` are left as-is — GitHub's wiki resolves them.
@@ -38,7 +39,7 @@ saying exactly this.
   `<dir>/README.md` as the page `<dir>`. Links follow: from the top,
   `](dir-x)` → `](dir-x)` and `](dir)` → `](dir)`; inside
   the directory, `](x)` → `](dir-x)`, `](README.md)` → `](dir)`,
-  `](../page.md)` → `](page)`, and `](https://github.com/SpaceTrucker2196/sloth/blob/main/views/…)` / `](https://github.com/SpaceTrucker2196/sloth/blob/main/../…)`
+  `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/page.md)` → `](page)`, and `](https://github.com/SpaceTrucker2196/sloth/blob/main/views/…)` / `](https://github.com/SpaceTrucker2196/sloth/blob/main/../…)`
   become `blob/main` URLs. A flattened name that would overwrite a
   top-level page fails the sync. `docs/wiki/alert-assessments/` is the
   first such directory.

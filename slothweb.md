@@ -999,7 +999,7 @@ was driven in headless Chromium.
 
 ## The glyph layer (2026-10-27)
 
-[`docs/web-visual-spec.md`](../web-visual-spec.md) specifies the
+[`docs/web-visual-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-visual-spec.md) specifies the
 glyph set for the page's data graphics, and the rules every glyph and
 panel follows; its rulings table of 2026-10-26 overrides its body.
 Slice V0 builds the first three of them — **G1** the band sparkline, **G5** the binary presence

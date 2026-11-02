@@ -895,7 +895,7 @@ that race predates #84 and was not touched inside a behaviour flip.
 ## 2026-09-25 — data-socket exposure guard (#86, transport half)
 
 **Created page**: [data-socket-exposure.md](data-socket-exposure).
-**Updated pages**: [index.md](index), [../streaming.html](../streaming.html),
+**Updated pages**: [index.md](index), [../streaming.html](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/streaming.html),
 [../../README.md](https://github.com/SpaceTrucker2196/sloth/blob/main/README.md), [../../examples/README.md](https://github.com/SpaceTrucker2196/sloth/blob/main/examples/README.md).
 
 The Captain's decision on #86 (2026-09-25) was **no crypto in sloth** —
@@ -1157,8 +1157,8 @@ another local user controls.
 
 **Updated pages**:
 
-- [../quickstart.html](../quickstart.html),
-  [../index.html](../index.html) and
+- [../quickstart.html](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/quickstart.html),
+  [../index.html](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/index.html) and
   [../views/interfaces.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/interfaces.md) — `unix:` examples
   now spell `/run/sloth.sock` (was `/tmp/sloth.sock`, and `/var/run`
   in the interfaces doc).
@@ -5666,3 +5666,8 @@ report events.
   `tests/deploy/test_wiki_sync.sh` (21 checks, run by `make
   deploy-test`) seen red with the subdirectory loop removed (9 failed)
   and with the collision guard removed (1 failed).
+- 2026-11-02 — [[wiki-maintenance]]: `wiki_sync.sh` rewrites a
+  top-level page's `](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/doc.md)` (a document in `docs/` beside the
+  wiki) to its `blob/main` URL; [[slothweb]]'s link to
+  `../web-visual-spec.md` had been published broken. Seen red with the
+  rule removed (2 of 22 checks).
