@@ -5677,6 +5677,30 @@ report events.
   holds every entry to the committed registry. The research set (the
   reference host's 163 vendors and the ~120 commonest) follows in later
   slices.
+- 2026-10-27 — [[slothweb]]: copy JSON on every detail view (owner
+  request). `/api/bundle?kind=device|alert|lookup&id=` splices the
+  detail routes' own answers verbatim (`web/src/web_bundle.c`) inside
+  an envelope, a registry of optional sections marked
+  `available: false` until their slices land, a glossary, a prompt and
+  the limits; `web/ui/bundle.js` copies it (clipboard, or a hidden
+  textarea and `execCommand` on plain http) and offers it as a
+  download. The body is the route's own heap buffer, 512 KB at most.
+- 2026-10-27 — [[slothweb]]: copy JSON review fixes. The records
+  sections follow the scope (Monitor's device lines carry no address or
+  name) and match whole addresses; `sensor` counts are the scope's; no
+  host name in `server`; the glossary's `risk` is sloth's 0..3 level;
+  nested reads report `no_data` / `too_large` / `read_error` in their
+  own words; the markers are reserved under the cap; the page fetches
+  ahead so the clipboard write stays inside the click, keys what it
+  keeps on the scoped request and expires it.
+- 2026-11-02 — [[slothweb]]: copy JSON second review. Ticker records
+  keep their address members (`web_live_rec_t.addr`) and the bundle
+  matches only those, not the cut line (a 68-byte query name had left
+  `192.0.2.123` as `192.0.2.12`; an SSID of an address matched); an
+  alert id is decoded once and echoed canonical (`d1%2530` is
+  `bad_id`, not d10); a failed prefetch holds off 10 s; the drawer's
+  control sits before close; `server.slothweb.version` is
+  `build_version` and the hard-coded milestone is gone.
 - 2026-11-01 — [[wiki-maintenance]]: `wiki_sync.sh` flattens a
   `docs/wiki/<dir>/` subdirectory onto the flat GitHub wiki
   (`<dir>-<page>`, `<dir>/README.md` as `<dir>`), rewriting the links
@@ -5930,3 +5954,14 @@ report events.
   snaplen cut the record, otherwise `N of M bytes captured`. A listed
   name that is a symlink or FIFO is marked `unreadable: not a regular
   file`.
+- 2026-11-02 — [[slothweb]]: copy JSON rebased onto main's triage,
+  FRRS, BLE, vendor research and alert-proof slices. `kind=ble` splices
+  `/api/ble/{addr}` (the router's out-of-scope note under Local) and is
+  mounted through the BLE drawer's `#bundle-btn-ble` hook with the
+  scope; `kind=platform` splices `/api/frrs/tacdb/view` through
+  `SlothFrrs.mountBundle()`. The optional sections main now has data
+  for are the owning routes' answers: `frrs` (`/api/frrs/report`,
+  `/api/frrs/report/alert`), an alert's `triage` (`/api/frrs/history`),
+  and `vendor_research`, `assessment` and `evidence` lifted whole out
+  of the drawer's and the alert page's own answers; a new reason word,
+  `no_store`, for an FRRS route without slothweb.db.
