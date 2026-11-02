@@ -36,6 +36,7 @@
 - [[non-ip-sensors]]
 - [[ble]]
 - [[rf-distance]]
+- [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
 - [[evil-twin-reproducer]]

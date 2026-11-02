@@ -5965,3 +5965,41 @@ report events.
   and `vendor_research`, `assessment` and `evidence` lifted whole out
   of the drawer's and the alert page's own answers; a new reason word,
   `no_store`, for an FRRS route without slothweb.db.
+- 2026-10-27 — [[location]] (new): `--location LAT,LON[,ALT]` and
+  `--gps /dev/ttyXXX | gpsd://[HOST[:PORT]]` (with
+  `--gps-allow-remote`, `--gps-baud`). Every new alert incident is
+  stamped once, as it opens: JSONL `loc` on `alert` / `alert.*`, the
+  `sloth.db` alerts row (schema v9, the v8 → v9 step adds six nullable
+  columns), the manifest line of every pcap it writes. A fix older than
+  `gps.max_fix_age_s` stamps nothing. `device_positions` and
+  `sensor_positions` for a moving sensor; `sensor_health` `gps_*`; the
+  TUI's alert detail and health strip; slothweb's alert page, drawer
+  scatter and `/api/positions` (JSON, GeoJSON, GPX); the inert
+  `gps.conf` drop-in. Pages touched: [[cli-reference]], [[jsonl-schema]],
+  [[sqlite-schema]], [[pcap-export]], [[deployment]], [[slothweb]].
+- 2026-11-02 — [[location]] review: a `GSA` no longer re-stamps an
+  older `GGA` / `RMC` position as a fresh fix; `loc_ts` / `loc.ts` is
+  stated as receipt time and a piped FIFO as treated live;
+  `gps_quality` is -1 before any GGA or TPV; `gps_reconnects` counts
+  lost sessions, not failed attempts; the privacy section says what
+  slothweb and the data socket serve. [[slothweb]]: a cut GeoJSON or
+  GPX export says so. Pages touched: [[jsonl-schema]], [[slothweb]].
+- 2026-11-02 — [[location]] review round 2: a fix is aged on sloth's
+  monotonic clock from its receipt (`loc_ts` stays wall time), so a
+  wall-clock step back no longer keeps an old fix fresh; EOF, a read
+  error or an unplugged receiver ends the fix at once; a `GSA` mode 1
+  no longer ends a fix (NMEA 4.10 sends one per constellation); a
+  non-finite or out-of-range position is ignored, and accuracy outside
+  0..100000 m or altitude outside -1000..20000 m is dropped from the
+  fix rather than recorded; `device_positions` at rest samples only on
+  an RSSI band change or every `gps.sample_s` x 10, with the row rate
+  and the `--location` recommendation for a parked sensor. Pages
+  touched: [[sqlite-schema]], [[jsonl-schema]].
+- 2026-11-02 — [[slothweb]] copy JSON meets [[location]]: rebased onto
+  triage/FRRS, BLE, the alert's proof and the bundle; the alert page's
+  `loc-alert` sits after `frrs-alert` and above the proof (`ev-alert`,
+  the capture still last), `loc-drawer` after `frrs-drawer`. The
+  bundle's `location` section, `{available:false}` until now, is the
+  location routes' own answer spliced: a device's `/api/positions?mac=`
+  JSON, an alert's page `loc` stamp. FRRS keeps "no location axis": the
+  sensor's position is not the emitter's. Pages touched: [[slothweb]].
