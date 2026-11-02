@@ -107,11 +107,11 @@ the vendor research section, `web/data/vendors/*.md`,
 `web/src/web_vendorkb.c`, `web/tests/test_vendorkb.c` and
 [[vendor-research]].
 
-**Last updated**: 2026-11-02 (the FRRS Report's RSSI series, `rf.rssi.sta` / `.bssid` / `.ble`, owner ruling on Q7); 2026-11-02 (the BLE view rebased onto triage: slothweb.db v7 after triage's v6, a flood evicting plain rows before HID and watchlisted ones, counts that only move up, the `bundle-btn-ble` hook); 2026-11-02 (the BLE view: the TUI's `[*]` at parity, slothweb's own tables from the stream, slothweb.db v7, the Bluetooth SIG assigned numbers under `web/data/btsig/`; on review, sloth's own count in the header, `standing floods` for what the web can count, a seeded finding whole and resolved in place, the BLE rows inside `--web-max-mb`); 2026-11-02 (vendor research review: affiliates, every
+**Last updated**: 2026-11-02 (evidence pcaps withheld unless `--web-serve-evidence-pcap`, refused with `--web-allow-remote` unless `=remote`; a file with several manifest lines verified by any matching line, conflicts said; the snaplen named only when it cut the record; non-regular names marked unreadable); 2026-11-02 (the FRRS Report's RSSI series, `rf.rssi.sta` / `.bssid` / `.ble`, owner ruling on Q7); 2026-11-02 (the BLE view rebased onto triage: slothweb.db v7 after triage's v6, a flood evicting plain rows before HID and watchlisted ones, counts that only move up, the `bundle-btn-ble` hook); 2026-11-02 (the BLE view: the TUI's `[*]` at parity, slothweb's own tables from the stream, slothweb.db v7, the Bluetooth SIG assigned numbers under `web/data/btsig/`; on review, sloth's own count in the header, `standing floods` for what the web can count, a seeded finding whole and resolved in place, the BLE rows inside `--web-max-mb`); 2026-11-02 (vendor research review: affiliates, every
 listed source cited and read, the generator's refusals tested, the
 reference list without device counts); 2026-11-02 (triage second review: folding not refusing, the recommendation's bar, the import bounded and prepared, the installed assessments); 2026-11-02 (triage and TACDB review fixes: "follow recommended" reads the assessments' real vocabulary, the import refuses a file without its header and end line and never leaves a transaction open, deleted rows and imported triage bounded); 2026-11-01 (alert triage and the FRRS emitter record: slothweb's first write routes, POST and same-origin only, `--web-read-only` and `--web-assessments`, slothweb.db v6, the TACDB tab, [`docs/web-frrs-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-frrs-spec.md)); 2026-11-01 (the vendor research
 set: <!-- count:vendors -->276<!-- /count --> entries, most of the
-reference host's vendors covered and the rest pending, `COVERAGE.md`); 2026-10-27 (the sloth icon in the header and as the favicon, inline data: PNGs admitted by `img-src data:`); 2026-10-27 (the vendor
+reference host's vendors covered and the rest pending, `COVERAGE.md`); 2026-10-27 (an alert's proof: `--pcap-dir`, the capture decoded and hash-checked, the assessment and bibliography, the drawer's rows as tap targets); 2026-10-27 (the sloth icon in the header and as the favicon, inline data: PNGs admitted by `img-src data:`); 2026-10-27 (the vendor
 research section under the drawer's and Lookup's OUI card, one cited Markdown file per OUI holder
 in `web/data/vendors/` compiled in at build time, `{found:false}` and
 "no research yet" for a vendor without one, [[vendor-research]]; the
@@ -1184,6 +1184,89 @@ recommendation read against the assessments' real vocabulary, the
 import's header and end checks and its transaction, the bounds on
 deleted rows and imported triage, the suggestion rules as §7 states
 them); 2026-11-01.
+## An alert's proof: its capture, assessment and bibliography (2026-10-27)
+
+Owner requests of 2026-10-27: "show the full packet capture in alerts
+at the bottom as well", and the device drawer's alert rows tapped for
+"full verbose details of the alert, include bibliography, when possible
+prove the alert with evidence". The alert's page gains a last section,
+drawn by its own module (`web/ui/evidence.js`, one hook in
+`alertPage()` and one in `openDrawer()`, so the slices editing
+`app.js` in parallel merge beside it):
+
+- **Observed against threshold**: the incident's count, observations
+  and span (labelled for what they are: `count` is evaluations, one per
+  poll while the condition stands, and `observations` follows it once
+  the detail moves, so neither counts frames or requests), the `name=value` numerals of an audited detail, beside the
+  thresholds the type's assessment states; with no capture, why not,
+  in sloth's own terms (no `--pcap-dir`; an L2-only rule, which the
+  `--pcap-dir` export can never hold; under `pcap.min_severity`, CRIT
+  by default; inside `pcap.key_cooldown_secs`; swept by
+  `pcap.retain_days`). So "none saved" does not read as "nothing
+  happened".
+- **The assessment and its bibliography**: each
+  `docs/wiki/alert-assessments/<TYPE>.md`, built in at compile time by
+  `web/tools/alertasm.c` (lookup `web/src/web_alertasm.h`), front
+  matter (its `count_semantics` and `noise_verdict` as written),
+  sections and Bibliography entries as text. 72 of the 90 types have
+  one; for the others the page says "no assessment yet". The build
+  stops on a stem that is not an alert type or a `[n]` with no
+  Bibliography entry.
+- **The packet capture**, last: with `slothweb --pcap-dir DIR` (the
+  sensor's own, read in place), every file the alert has, found through
+  sloth's manifests ([[pcap-export]] §5, §6) by `incident_id`, the
+  record's `pcap_path`, or, labelled, rule and time; its SHA-256
+  recomputed over the bytes read (`hash verified`, `HASH MISMATCH`,
+  `no manifest entry`); every frame decoded with its fields and hex
+  dump, 24 a page, a filter, and the file downloadable. 802.11 frames
+  are read with sloth's own parsers linked from `src/`
+  (`radiotap.c`, `dot11_frame.c`, `dot11_ie.c`, `wifi_freq.c`,
+  `dns_wire.c`, `netstr.c`; the first `src/` code in the slothweb
+  binary, leaf files that include no `sloth.h`), with the IEEE Std
+  802.11-2020 subtype, reason (Table 9-49) and status (Table 9-50)
+  names; Ethernet, SLL and SLL2 by slothweb's bounded summary decoder.
+  The sensor keeps 64 bytes of a packet, so a decode stops where the
+  bytes do and every such frame says `truncated at snaplen 64`; a
+  record cut short of its file's snaplen says `N of M bytes captured`
+  instead, since the snaplen did not cut it. When more than one
+  manifest line names a file, any line whose hash and size match
+  verifies it (a later-stamped line cannot outvote it), and lines that
+  disagree are said as `conflicting manifest lines (N)`. A name whose
+  file is a symlink, a FIFO or anything not regular is listed as
+  `unreadable: not a regular file` and cannot be opened.
+- **The drawer's alert rows** carry a `›`, are 44 px tall on a touch
+  screen, and a tap opens the alert's page and closes the drawer, which
+  at phone width covers it. Checked at 360 px under touch emulation by
+  `web/tools/tap_check.py` (by hand: it needs Chromium).
+
+Never served: a handshake pcap or `eapol.22000`, which can share an
+`--eapol-dir` and are crackable material: their names pass neither
+alert-pcap grammar, their manifest sinks are not indexed, and a request
+never names a file (the routes take an index into the alert's own
+list).
+
+Withheld unless asked for: an **evidence pcap**
+(`<incident_id>-<event>-<RULE>[-N].pcap` in the `--eapol-dir`) is raw
+802.11 frames from sloth's evidence ring, which notes every monitor
+frame, so an EAPOL-relay or A-MSDU-EAPOL incident's file can hold
+EAPOL/PMKID handshake material, the reason sloth writes it only under
+`--collect-handshakes` ([[pcap-export]] §4). slothweb lists it with
+`withheld: may hold EAPOL/PMKID handshake material` and neither decodes
+nor serves it (`403 withheld_evidence_pcap`) unless started with
+`--web-serve-evidence-pcap`, announced on stderr. With
+`--web-allow-remote` the bare flag is refused (exit 2);
+`--web-serve-evidence-pcap=remote` serves the files to remote peers
+too, announced as such. The demo writes a made-up `--pcap-dir` for its SMB1 and deauth
+incidents (`slothweb-demo pcaps DIR`, in the quick start).
+
+**Sources**: owner requests 2026-10-27; `web/src/web_evidence.h`,
+`web_pcap.h`, `web_pcapdir.h`, `web_alertasm.h`, `web_dot11_names.h`,
+`web/ui/evidence.js`, `web/tests/test_evidence.c`,
+`tests/fuzz/fuzz_web_pcap.c`; `src/alert_pcap.c`,
+`src/evidence_export.c`, `src/evidence_manifest.c`; IETF
+draft-ietf-opsawg-pcap; tcpdump.org link-layer types; radiotap.org;
+IEEE Std 802.11-2020 Tables 9-1, 9-26, 9-49, 9-50.
+**Last updated**: 2026-10-27.
 
 ## The BLE view (2026-11-02)
 
@@ -1403,6 +1486,7 @@ unix socket in a fresh temporary directory, or a loopback TCP port.
 | every start-up message documented | `test_every_start_message_is_documented` (`test_readme.c`) |
 | the security section's points; the screenshots present and small | `test_security_section`, `test_screenshots` |
 | Flows: tabs, SMB1, withheld columns, validation, paging, the chord's fold | `test_flows.c` |
+| An alert's proof: pcap reader and decoders on hand-built frames, the name gate, the manifest index, hash verified and mismatched, the routes, the download, the assessment generator's build stops | `test_evidence.c`; `tests/fuzz/fuzz_web_pcap.c` |
 
 The restyle maps as follows.
 
