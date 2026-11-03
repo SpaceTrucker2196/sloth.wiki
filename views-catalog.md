@@ -25,7 +25,7 @@ generated from — #117), `docs/views/README.md` and all `docs/views/*.md`.
 | `5` | Processes   | [processes.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/processes.md) | per-process socket inventory |
 | `6` | Stats       | [stats.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/stats.md) | counters from `/proc/net/snmp` |
 | `7` | Probe       | [probe.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/probe.md) | 802.11 probe-request sniffer |
-| `8` | ARP         | [arp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/arp.md) | kernel ARP table |
+| `8` | ARP         | [arp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/arp.md) | kernel neighbour table: ARP, and the IPv6 NDP cache since #176 |
 | `9` | mDNS        | [mdns.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/mdns.md) | multicast DNS service announcements |
 | `0` | NBNS        | [nbns.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/nbns.md) | NetBIOS name service / LLMNR |
 | `d` | DHCP        | [dhcp.md](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/views/dhcp.md) | DHCP DISCOVER/OFFER/REQUEST/ACK |
