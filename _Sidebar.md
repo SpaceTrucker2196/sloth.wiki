@@ -37,6 +37,7 @@
 - [[ble]]
 - [[rf-distance]]
 - [[antenna-fixture-rev-n]]
+- [[gnss]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
