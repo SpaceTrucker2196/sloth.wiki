@@ -1,5 +1,7 @@
 ## What the rule checks
 
+*This section describes the rule as assessed, before #173. What #173 changed (the detail, and how often the rule fires) is in the **Since #173** paragraph at the end of Assessment; file:line references below are to the assessed tree except `rule_file`.*
+
 `rule_wpa_downgrade()` (src/alerts/rules_twin.c:847-905) fires on an AP advertising a lane weaker than its primary one. Nothing here is an attack - every condition is a config the AP broadcasts about itself (the rule's design comment is not beside the function: it sits in src/alerts/rules_wifi_mgmt.c:279-294, "WPA / PMF downgrade posture (#62)").
 
 - **Derivation.** `wifi_downgrade_update()` (src/wifi_assess.c:57-80) runs at the top of `alerts_update()` (src/alerts/engine.c:935) and sets `beacon_ap_t.downgrade_flags` per AP, so the rule and the `[b]` view read one field. `wifi_downgrade_flags()` (wifi_assess.c:17) computes the bits; OWE transition additionally requires finding the paired open companion BSS by SSID (wifi_assess.c:68-78).
@@ -59,6 +61,8 @@ None of these is an intrusion; all are postures the operator may or may not stil
 **Is the evidence sufficient to act on?** Yes for the posture claim (the RSNE is in the `beacon` record), and yes for the exercised/mine escalations (the `wifi_assoc_req` and ownership inputs). It does not, and does not claim to, prove an attacker is present.
 
 **First step for a responder.** Filter to `- YOUR network` and `- a client took the weak lane`; those are the ones worth action. For an owned AP in transition mode with no current WPA2 clients, move to SAE-only with MFP required (hostapd `wpa_key_mgmt=SAE`, `ieee80211w=2`) and consider the Transition Disable KDE [6]. A neighbour's transition-mode AP is its owner's to change.
+
+**Since #173.** The observed-seconds are bucketed: the detail reads `(observed 30s+)`, then `5m+`, `1h+`, `1d+`, so a standing key's detail changes at most three times in its life and change-only emission holds. `first_seen` on the beacon row still carries the exact age. The over-capacity eviction churn described above is untouched. Test: `tests/test_alert_tick_rate.c`.
 
 ## Bibliography
 

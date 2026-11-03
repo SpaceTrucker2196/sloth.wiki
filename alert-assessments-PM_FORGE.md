@@ -1,5 +1,7 @@
 ## What the rule checks
 
+*This section describes the rule as assessed, before #173. What #173 changed (the detail, and how often the rule fires) is in the **Since #173** paragraph at the end of Assessment; file:line references below are to the assessed tree except `rule_file`.*
+
 **Input.** The `pm_forge` table in `src/pm_forge.c`, fed on the capture thread by `pm_forge_observe_frame()` from every decoded 802.11 **data** frame (type 2) heard on the monitor radio, plus `beacon_find_interval_ms(bssid)` from the beacon table.
 
 **Per-frame logic (pm_forge.c:42-110).** Only station→AP frames count (`to_ds && !from_ds`; A1 = BSSID, A2 = STA). `pm` = Power Management bit; `no_payload` = Null/QoS-Null family (`subtype & 0x04`); `tid` = QoS TID, 0 for non-QoS. Rows are keyed by **station MAC alone**, not (BSSID, STA) - the Power Management bit is a per-station declaration and the inconsistency is visible in the clear header whichever AP eventually acts on it (src/pm_forge.h). Then:
@@ -60,6 +62,8 @@ Scope limits the research itself records: from Linux 5.6 onward the kernel drops
 **Is the evidence sufficient to act on?** The citation of the actual frame pair is the rule's strength - with `--collect-handshakes` a responder can pull the two frames and check sequence/RSSI by hand, which is the decisive device-vs-spoof test. Without that pcap, the alert alone cannot distinguish attack from power-save, and the count tells you nothing (it is ticks). So: act on a PM_FORGE *with* its evidence pcap and/or a QUEUE_EVICT companion; treat a bare, uncorroborated, un-captured PM_FORGE as unproven.
 
 **Responder's first steps.** (1) Check for a `QUEUE_EVICT` on the same station within ten seconds - that pairing is the attack's own sequence and the remediation page says so [4][1]. (2) Pull the evidence pcap (needs `--collect-handshakes`, `--eapol-dir`, `pcap.min_severity<=2`) and compare the two cited frames' sequence numbers and RSSI; a foreign sequence or a different signal says two transmitters. (3) If corroborated and on your network: update AP firmware where the vendor has a CVE-2022-47522 advisory (FreeBSD, Cisco and SonicWall verified via [5][8][9]; D-Link, HPE Aruba and Lenovo are named only by the repo's corpus [1] and were not re-verified in this pass), noting the root cause is in the standard so an unpatched AP stays exposed. (4) sloth names no side as the attacker and neither should the response until the evidence does [1].
+
+**Since #173.** Recommendation (1) is in: a row whose newest contradiction arrived more than `PM_FORGE_REPORT_SECS` (900 s) ago is no longer reported (aged on arrival, `last_contradiction_arrival`, not on the capture stamp: against the capture stamp a replayed savefile older than the bound reported nothing), the incident resolves 300 s later, and a new contradiction opens a new one, so `count` is bounded per incident and a long-lived incident means the contradictions kept coming. The constant is not yet a `--tune` knob. The ownership->CRIT question and (2)-(4) are untouched. Test: `tests/test_alert_tick_rate.c`.
 
 ## Bibliography
 

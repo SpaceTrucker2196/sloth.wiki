@@ -1,5 +1,7 @@
 ## What the rule checks
 
+*This section describes the rule as assessed, before #173. What #173 changed (the detail, and how often the rule fires) is in the **Since #173** paragraph at the end of Assessment; file:line references below are to the assessed tree except `rule_file`.*
+
 Input is the HTTP log `s->http_log[]`, a 256-entry ring (`http_log.c`, MAX_HTTP_LOG 256) populated from cleartext HTTP parsing on the capture path; each entry carries `src`, `host`, `path`, and a 64-byte `user_agent` (truncated at parse, `http_log.c:476`). `rule_attack_tool_ua()` (`rules_wired.c:355-371`) walks every entry in the snapshot (newest first, `http_log.c:731-742`) and calls `attack_tool_ua_match()` (:333-353), a case-insensitive substring search of the UA against a fixed 18-row needle table (:309-331): `sqlmap, nmap, masscan, nuclei, nikto, gobuster, ffuf, hydra, wpscan, dirb, metasploit, ZAP, Burp, acunetix, nessus, openvas, skipfish, wfuzz`.
 
 On a match it fires `ALERT_TYPE_ATTACK_TOOL_UA` at `ALERT_SEV_CRIT` (:368) with key `ua:<src>:<label>` (:362; the label is the table's display name, e.g. `OWASP ZAP`, `Burp Suite`, not the needle) - so the incident is per source-IP and tool label - detail `<src, 24> -> <host, 24> [<label, 16>]` (:363-367), and `match_ip = src`, `match_port = 80` (:369), so `--pcap-dir` carves the matching HTTP packets from that source. No confidence, no evidence IDs. A plain `fire()`.
@@ -34,6 +36,8 @@ Severity CRIT is too high for what the rule observes. The signal is a self-repor
 The reference host is the clearest noise case in this batch: 3.14e9 fires on 2 keys. That is two sources (two scanners), each re-counted once per matching ring entry per tick for as long as their requests sit in the HTTP ring - the count is "how many (poll, logged request) pairs matched", not "how many attacks", and with a full ring it climbs ~1,024/s. Dedupe is already per (src, tool) via the key; the remaining fix is presentational but needs one new number. `observations` is not it: with one target host the detail never changes and it stays near 1, and with several hosts the detail flips between ring entries within a tick, so it tracks `evaluations` (engine.c:487, 519, 534). The alert page should show a count of distinct matching ring entries per key plus `first_seen`/`last_seen`, and must never display `count`. A `pcap.key_cooldown_secs` already caps the carve to once per hour per key, so disk is protected; only the displayed count misleads.
 
 A responder should identify the source and target, confirm it is not the operator's own testing, read the server's response to see whether anything was returned, and treat the UA as a lead that points at a target worth checking - "the target, not the volume, is the measure of risk" (`alert-remediation.md:548`). Block the source if external and unauthorised.
+
+**Since #173.** The per-entry fire is gone: one fire per (src, tool) key per tick, and the detail summarises the key's ring entries as the target (or `N hosts`) and `N matching request(s) in the HTTP ring`, both through `count_bucket()`. The count of distinct matching ring entries this assessment asked for is that second figure. The severity question above is untouched. Test: `tests/test_alert_tick_rate.c`.
 
 ## Bibliography
 

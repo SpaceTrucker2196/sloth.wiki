@@ -6276,3 +6276,120 @@ disagree with MS-RDPBCGR; `snmp.community_brute` above 8 silently
 disables the rule; the MQTT CONNACK decoder scores v5 by v3.1.1 codes;
 `fragattack.h` and the FragAttacks corpus document still say
 CVE-2020-26139 and -26146 are not implemented.
+
+## 2026-11-03 — Rules whose count followed the tick rate (#173)
+
+The per-type assessments measured fire counts of 7.5e6 to 3.1e9 on a
+handful of keys for the rules below. The engine counts an observation when
+a detail differs from the one it last emitted, so any detail value that
+moved without the evidence moving made `observations` follow
+`evaluations`. Fixed per rule, not in the engine: `ATTACK_TOOL_UA` fires
+once per (src, tool) a pass instead of once per matching HTTP ring entry
+(up to 256 a pass) and summarises the target(s) and request count;
+`DGA_DOMAIN` fires once per name a pass and names the client from the
+newest query, not whichever of query and response slot came last (which
+also made the resolver the `match_ip`); `WPA_DOWNGRADE` carries the
+posture's age as a band (`30s+`/`5m+`/`1h+`/`1d+`) instead of seconds;
+`MGMT_FUZZ` carries the defect kinds and a defects-per-100-frames band
+instead of three running counters; `FRAG_PLAINTEXT` drops the row's
+shared last SA/DA (another FragAttacks kind's hit rewrote it) and takes
+its frame count by decade; `SMB1_USE` takes the session packet count by
+decade; `PM_FORGE` gets the 900 s recency bound `QUEUE_EVICT` already
+had (`PM_FORGE_REPORT_SECS`). `CAM_SETUP_OUI` needed no change and is
+pinned. Shared helper `count_bucket()` (`src/alerts/engine_internal.h`).
+Tests in `tests/test_alert_tick_rate.c`, each standing assertion seen
+red under the old detail or fire. Updated [[alerts]] (a detail-discipline
+bullet, with the engine edge that remains: a change arriving inside
+the 60 s update floor counts per pass until the floor passes; the
+`observations` row of [[jsonl-schema]] now says so too),
+[[smb-snoop]], [[jsonl-schema]] (the MGMT_FUZZ lifecycle example),
+[[alert-remediation]] (FRAG_PLAINTEXT, PM_FORGE), the eight assessments'
+`count_semantics` / `noise_verdict` and Assessment text (the reference
+host figures predate the change and are the owner's to re-measure), and
+the `rule_file` line of every assessment whose rule moved.
+On review: `MGMT_FUZZ`'s counters saturate at 0xffff while `frame_count`
+keeps climbing, so past saturation the per-100 band fell with every frame
+and a fault in every beacon drifted down to the stray-frame reading
+(`under 1` after about a week at 10 beacons/s); a saturated counter now
+reads `counters saturated, rate no longer measured` instead of a band.
+`PM_FORGE`'s bound was measured on the frame's capture stamp against the
+host clock, so a `--replay` of a savefile older than 900 s reported
+nothing; it now ages on `last_contradiction_arrival` (`sloth_wall()` when
+the contradiction was processed), as table ageing does elsewhere
+([[replay-integration]]). `QUEUE_EVICT`'s bound has the same shape and is
+left for its own change.
+
+## 2026-11-03 — FRAG_EAPOL_RELAY knows the AP MLD MAC (#180)
+
+`FRAG_EAPOL_RELAY` (CVE-2020-26139) fired on every handshake of a
+Wi-Fi 7 AP MLD: the authenticator's EAPOL address is the AP MLD MAC,
+the over-the-air BSSID the per-link address, so neither address equalled
+the BSSID (reference host alert `d10040`, 2,964,009 evaluations, three
+incidents, all the AP's own M1/M3). `frag_ap_identity()` in
+`src/fragattack.c` now answers "is this the AP?" as the BSSID, or the
+MLD MAC that BSSID's beacon advertised (fed by a new
+`frag_note_beacon()` call in `on_probe_frame()`'s beacon branch), or —
+only while no beacon from the BSSID has been decoded — the
+mld-sibling heuristic (unicast, locally administered, octets 1-4 equal,
+octet 5 within ±1), which withholds the frame into a separate
+`eapol_mld_sibling` count and is named in the detail of a real relay on
+the same BSS. The key-install gate of `FRAG_PLAINTEXT` / `FRAG_BCAST` /
+`FRAG_AMSDU_EAPOL` files the AP's two advertised identities as one
+station; the heuristic is never used there. The FRRS record's
+`ecs.mld_mac = null` was "not surfaced", not "not captured": a beacon's
+Basic MLE never lists the reporting BSSID as a link, so neither
+`mle_canonical()` nor FRRS's `wifi_mld` link join can bind them. New
+evict kind `evict_frag_ap_ident`, additive to `sensor_health`; replay
+golden regenerated for that one field. Updated [[fragattacks]],
+[[jsonl-schema]], [[architecture]], [[alert-remediation]], the
+FRAG_PLAINTEXT assessment and the rule row in `docs/views/alerts.md`.
+The `needs-pcap-fixture` follow-up stays open. On review: "no MLE" is
+recorded only from a beacon captured whole and carrying no Basic MLE at
+all (a snapped capture or a refused MLE is not evidence of absence), and
+the page now states the two limits — a forged beacon steers the binding
+until the next real one, and a nontransmitted BSSID of a Multiple BSSID
+set, which never beacons itself, still has only the heuristic.
+
+## 2026-11-03 — Per-incident rows in sloth.db (#175, schema v11)
+
+sloth.db gains `alert_incidents`, one row per incident (key,
+incident_id, type, the incident's own first and last seen, its last
+and peak severity, count, observations, and its close time and
+reason) beside the per-finding `alerts` row, which is unchanged. The
+--db writer fills it from the engine's snapshot every tick and from a
+new engine lifecycle hook (`alerts_set_incident_hook()`, open /
+severity / close), so an incident evicted between ticks, a peak
+between ticks and every close reason are recorded; bounded at 256
+incidents a key, on the finding tier. `DB_SCHEMA_VERSION` 10 -> 11,
+the step a stamp (no backfill: a v10 row's peak and sum belong to no
+single incident), tested on a v10 file and on one whose stamp is
+refused. slothweb allow-lists the table (key and incident_id
+predicate-only, `WEB_SDB_SCHEMA_MAX` 11): `/api/history/alerts` reads a
+key's sev, count and incidents per incident in the range, and
+`/api/alert` builds its runs from the incidents and adds
+`db_incident` (data for #179's header). Updated [[sqlite-schema]]
+(v11, *Per-incident rows*, the upsert rule, the chain), [[retention]]
+(the finding tier, the per-key bound) and [[slothweb]] (History, the
+alert page).
+
+## 2026-11-03 — The alert page leads with observations; an over-long triage note refused visibly (#179, #181)
+
+#179: slothweb's alert page and copy-JSON bundle headlined `count`,
+which for a per-tick rule is time-in-table (44.8M on an EVIL_TWIN pair
+of one detail change). The header now reads observations ("detail
+changes"), incidents ("times opened"), first and last seen, the span,
+the rule's `confidence` and its verdict phrase, then `count` as
+evaluations with a tooltip; `/api/alert` writes `observations`,
+`incidents` and `sev_history` before `count`, so `alert.page` does too,
+nothing renamed. New structured members `confidence` and `rule_reason`
+(the stream's; a word from a table of the rule's literals in
+`web_alertfmt.h`, matched after the detail's last quote, so served
+where the detail is withheld); the Alerts page sorts open rows by
+severity then observations and mutes a row under 20% confidence
+below CRIT (a CRIT at 5% is a hard signal a forged claim lowered).
+#181: a triage note over its 240 bytes is refused with the bytes sent
+and the bound and said beside the buttons; the note is counted in bytes
+as typed and none over the bound is sent; the history is drawn from the
+server's rows only. Updated [[slothweb]] and the EVIL_TWIN, KARMA_AP,
+CAM_SETUP_OUI, CAPTIVE_PORTAL and SSID_CONFUSION assessments'
+`noise_verdict` (the presentational recommendation is done).

@@ -1,5 +1,7 @@
 ## What the rule checks
 
+*This section describes the rule as assessed, before #173. What #173 changed (the detail, and how often the rule fires) is in the **Since #173** paragraph at the end of Assessment; file:line references below are to the assessed tree except `rule_file`.*
+
 Input is the DNS log ring, `s->dns_log[0..dns_log_count)` (`MAX_DNS_LOG` 256, `include/sloth.h:630`), which holds one entry per DNS query **and** one per response (`is_resp`, `include/sloth.h:643`). The rule walks every entry each tick (`src/alerts/rules_wired.c:1148-1151`), skips empty names, and calls `dga_is_suspicious(e->qname)`.
 
 `dga_is_suspicious()` (`src/dga.c:81-102`) scores only the **leftmost label**, lower-cased:
@@ -49,6 +51,8 @@ Prevalence is real: DGAs are a standard C2-resilience technique across dozens of
 Reference host: 376,004,384 fires on 11 keys, max severity WARN. The key is per name, so eleven distinct names were ever flagged - a quiet detector by findings. The count is another matter: ~34.2M per key. With a tick at most 250 ms apart (`include/sloth.h:28`) the rule evaluates each matching ring slot at least 4 times a second; a name present as a query and its response occupies 2 slots and accrues ~8 per second, so 34.2M corresponds to at most about 49 days of continuous ring residency per name - less if the loop was woken faster, and proportionally less for a name re-queried often (each repeat adds slots). Either way the number says nothing about how many lookups happened. `observations` does not help: the query slot's detail names the client and the response slot's names the resolver (`e->src` differs, `src/alerts/rules_wired.c:1162-1166`), so the detail flips between them on every tick and `observations` climbs about twice per tick, the same as `evaluations`. The mixed source also means `match_ip` is whichever slot was newest when the alert opened - often the resolver, not the querying host. Recommendation: the alert detail page should surface a per-name count of `dns` records and label `count` as evaluations; the detail should name the querying client only (taken from query entries), or drop src; and the three `dga.c` constants deserve `--tune` rows (`dga.min_label_len`, `dga.entropy_x100`) so a segment with a hash-labelled CDN can raise them without a rebuild.
 
 Is the evidence sufficient to act on alone? No. It is sufficient to pivot: a responder should (1) read the `dns` records for the name - answer, qtype, how many times, from how many hosts; (2) list every `dga:` key the same host has produced and whether `NXDOMAIN_BURST` fired for it (`docs/wiki/alert-remediation.md:187-204`); (3) check whether the name resolved and what the host then connected to. Several generated-looking names from one host, mostly NXDOMAIN, is the point to isolate the host [1], [3].
+
+**Since #173.** The detail now names the querying client only, taken from the newest query entry for the name, and the rule fires once per name per tick; `match_ip` is the client. A response with no query left in the ring renders as `<resolver> answered <name>`, so the resolver is never presented as the asker. The `dga.*` knobs remain a recommendation. Test: `tests/test_alert_tick_rate.c`.
 
 ## Bibliography
 

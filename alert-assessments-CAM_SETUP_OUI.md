@@ -52,6 +52,8 @@ What refutes it, or weakens it: `randomized-local` in the detail - the address w
 
 **First response.** Read the BSSID and the assignee string, check whether it is a device the operator owns (the wiki section, docs/wiki/alert-remediation.md:1703). If it is being provisioned, finish provisioning; if it is a base station or NVR, record it and expect the incident to persist; if it is nobody's, locate it physically - do not join or configure it (MISSION §2) [5].
 
+**Since #173.** Pinned rather than changed: `observations` holds at one over a standing AP and moves on a channel change (`tests/test_alert_tick_rate.c`). The inventory suppression recommended above is not done.
+
 ## Bibliography
 
 1. research/papers/camera-vendor-identity.md - Camera identity from what the device announces (IANA, UPnP Forum, IEEE RA); the OUI table's provenance, the U/L mask and the mixed-vendor ruling (repo research corpus, accessed 2026-10-27)
