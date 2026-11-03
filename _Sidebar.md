@@ -36,6 +36,7 @@
 - [[non-ip-sensors]]
 - [[ble]]
 - [[rf-distance]]
+- [[antenna-fixture-rev-n]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
