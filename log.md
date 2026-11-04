@@ -6401,3 +6401,56 @@ muted floor is `confidence <= 20`, not `< 20`, so EVIL_TWIN rows whose
 only signal is "vendor OUI differs" (20%) are drawn muted. CRIT rows
 are still never muted. [slothweb.md](slothweb), the EVIL_TWIN
 assessment and web/README.md say so.
+
+## 2026-11-03 — slothweb glyph slice V1: every Overview number compared (#171)
+
+G1 on every Overview tile (urgency order: alerts, anomalies, sensor,
+throughput, devices, records/s, then BLE), on the strip's network facts
+and the footer's drops, from the `live.*`, `sensor.drops`, `ble.devices`
+and new `records.total` series, with G1's band words and arrow; G1 with
+the episode shaded on anomaly cards; the hour-of-week grid as G4 with no
+hatch; shared-scale small multiples sorted by |z|. On review: the
+footer's drops carries its last bucket's count and names its bucket,
+scales restart on a scope change, an anomaly card keeps its y-range and
+reads a long window from the minute tier, and the V1 glyph functions are
+pinned whole. Updated [[slothweb]].
+
+## 2026-11-03 — slothweb glyph slice V2: how near, and coming closer (#171)
+
+G2 range sparklines in the Devices and AP tables' signal column, the
+drawer and the Lookup card, from the existing `rf.rssi.bssid` and
+`rf.rssi.sta` series (the spec's `ap.rssi` and `sta.rssi`) through a
+new `"rf"` row member; the number bold, and the band and trend worded,
+by sloth's own distance estimate, never a slope of the page's. The new
+mark and G5's first-seen cell; G6 bullets on risk, karma and the
+anomaly score, bars on the anom and flow total counts. Updated
+[[slothweb]].
+
+## 2026-11-03 — slothweb glyph slice V3: the air picture (#171)
+
+The WiFi view as four panels: channels as G3 horizon strips on each
+channel's own 30 d scale, or control frames as z against the channel's
+hour-of-week baseline with the second band at the slider's k, a stacked
+top-5 drill-in per column beside them and the stacked grid one control
+away; emitters nearest first with the SSID count as squares; the deauth
+frames as a G7 rug that collapses when empty; the probing clients with
+G2 and G5. History's 30 d strip as a G7 rug on one scale. Updated
+[[slothweb]].
+
+## 2026-11-03 — slothweb glyph slice V4: the attack chain and the Flows matrix (#171)
+
+G8, the chain timeline: deauth, twin, association and karma lanes on
+one time axis with the links sloth made between them in words, on the
+WiFi view's chains panel, the alert page and the drawer, from the new
+`/api/wifi/chain` (sloth.db's incidents and associations, the stream's
+`twin_episode` links kept in memory). The Flows view draws the source
+by destination matrix first and the chord second
+(`/api/flows/graph?form=matrix`). The slice's review matched a stage's
+alert key at its BSSID fields (a substring took the text across a
+pair's two halves, or an attack-chain key's SSID), counted an
+association as a stage only on a BSSID with a twin or karma incident
+(otherwise every busy AP with routine deauth frames was a chain), laid
+the link words out so a taint and an attribution in one column no
+longer overprint, kept each chain's scale per cell width, and said in
+the caption when only the most deauthed BSSIDs were read. Updated
+[[slothweb]].
