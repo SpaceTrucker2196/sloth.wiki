@@ -40,6 +40,7 @@
 - [[rf-distance]]
 - [[antenna-fixture-rev-n]]
 - [[gnss]]
+- [[adsb]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
