@@ -41,6 +41,7 @@
 - [[antenna-fixture-rev-n]]
 - [[gnss]]
 - [[adsb]]
+- [[aprs]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
