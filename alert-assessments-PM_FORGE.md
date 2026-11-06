@@ -65,6 +65,8 @@ Scope limits the research itself records: from Linux 5.6 onward the kernel drops
 
 **Since #173.** Recommendation (1) is in: a row whose newest contradiction arrived more than `PM_FORGE_REPORT_SECS` (900 s) ago is no longer reported (aged on arrival, `last_contradiction_arrival`, not on the capture stamp: against the capture stamp a replayed savefile older than the bound reported nothing), the incident resolves 300 s later, and a new contradiction opens a new one, so `count` is bounded per incident and a long-lived incident means the contradictions kept coming. The constant is not yet a `--tune` knob. The ownership->CRIT question and (2)-(4) are untouched. Test: `tests/test_alert_tick_rate.c`.
 
+**Since #183.** The contradicting station can now be the sensor's own radio (`ownership_is_own_device()`, #183 item 1). When it is, the rule still fires — a compromised sensor is still worth knowing about — but the severity drops one step (WARN→LOW, or CRIT→WARN when also `mine`) and the detail is tagged "self (the sensor's own radio)" rather than reading as a third-party attacker. This does not change the noise figures above, which predate it and are not re-measured here; it changes only what the operator reads when the station named happens to be the sensor's own card. Tests: `test_pm_forge_self_device_demoted_and_tagged`, `test_pm_forge_self_device_on_my_bssid_is_warn_not_crit` (tests/test_alerts.c).
+
 ## Bibliography
 
 1. sloth research corpus, `research/cve/2022-47522.md` - Framing Frames; why `PM_FORGE` reports the contradiction not an identity; the QUEUE_EVICT corroboration; the "requires a known beacon interval" grounding (in-repo 2026-10-27).

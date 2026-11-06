@@ -47,6 +47,8 @@ Reference-host noise verdict: 21,074,626 fires on 16 keys. The rule counts per t
 
 Is the evidence sufficient to act? For a single firing, no — it is a lead by design; the fix from sloth's side is none, the operator supplies the context (docs/wiki/alert-remediation.md "RECURRING_TRANSIT"). A responder should note the device and its passes, remember that MAC randomization means the identity is only as good as the correlation behind it (check `[j]`), and treat it as actionable only when it correlates with something else — `MY_NETWORK_RECON` on the same identity, a consistently strong closest approach, or a pass schedule that matches no plausible benign routine.
 
+**Since #183.** The circling "device" can now be the sensor's own radio (`ownership_is_own_device()`, #183 item 1) — the shape this rule's own reference-host figure above never distinguished from a genuine repeat visitor. When it is, the rule still fires, demoted one step (WARN→LOW) and tagged "self (the sensor's own radio)" in the detail, rather than read as a stranger passing by repeatedly. The reference-host noise figures above predate this and are not re-measured; the change affects only how a self-address transit reads once it is rostered. Test: `test_recurring_transit_self_device_demoted_and_tagged` (tests/test_alerts.c).
+
 ## Bibliography
 
 1. research/mitre/T1595.md — sloth's corpus entry; RECURRING_TRANSIT as physical-reconnaissance framing and the "needs care" caveat (read 2026-10-27).
