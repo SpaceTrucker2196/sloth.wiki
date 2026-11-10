@@ -67,7 +67,7 @@ each file's `count_semantics` says how its rule counts.
 | [GNSS_JAMMING](alert-assessments-GNSS_JAMMING) | T1464 | agree | medium | not measured |
 | [GNSS_POSITION_JUMP](alert-assessments-GNSS_POSITION_JUMP) | - | agree | medium | not measured |
 | [GNSS_SPOOF_SUSPECT](alert-assessments-GNSS_SPOOF_SUSPECT) | - | agree | medium | not measured |
-| [GNSS_TIME_JUMP](alert-assessments-GNSS_TIME_JUMP) | - | agree | low | not measured |
+| [GNSS_TIME_JUMP](alert-assessments-GNSS_TIME_JUMP) | - | agree | low | noisy once, then silent, cause unconfirmed |
 | [ICMP_TUNNEL](alert-assessments-ICMP_TUNNEL) | T1095 | agree | medium | noisy on the reference host |
 | [KARMA_AP](alert-assessments-KARMA_AP) | T1557 | agree | medium | noisy on the reference host |
 | [KERB_PREAUTH_BURST](alert-assessments-KERB_PREAUTH_BURST) | T1110.003 | agree, with one caveat | medium | not seen on the reference host |
