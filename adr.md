@@ -29,6 +29,7 @@ before Stage 1 starts.
 | [0005](adr-0005-no-runtime-dependency) | No component depends on another at run time | Accepted |
 | [0006](adr-0006-sharing-is-opt-in) | Cross-installation sharing is opt-in and sanitised | Accepted |
 | [0007](adr-0007-versioning) | Semantic versions per repository, contract versions per seam | Accepted |
+| [0008](adr-0008-own-fleet) | The owner's own sensors share at full fidelity over the tailnet (#192) | Accepted |
 
 ## Related pages
 
