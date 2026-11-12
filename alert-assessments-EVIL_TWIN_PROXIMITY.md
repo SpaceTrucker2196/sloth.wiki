@@ -24,7 +24,9 @@ The swing test is unchanged. Three conditions were added, all in `rule_evil_twin
 
 1.0 m/s is twice the 0.5 m/s below which `src/gps.c`'s speed band calls a receiver stationary, and under walking pace. The whole rule is skipped while the sensor moves, so a real twin's swing is not reported during a drive either; the `EVIL_TWIN` row for the pair is unaffected.
 
-What it does not do: prefer the accused half (the issue's suggestion; an unattributed pair has none, so either half is reported), require a monotone climb rather than a min/max spread, or carry the swing onto the twin row as context when it is withheld. The stale-swing behaviour described above (an AP that stops beaconing keeps its last min/max until it is evicted) is unchanged.
+**The accused half (2026-11-12).** When the attribution ladder (`twin_choose_sides()`: the inventory, `--my-bssid`, a chain taint, an attacker-tool OUI) names an impostor, only the impostor's swing is reported. The operator's own AP getting louder is a client walking past it, and a row naming it points at the wrong radio. An unattributed pair has no accused half, so either half is reported there, which is the same split the ident export makes between `EVIL_TWIN` and `TWIN_UNATTRIBUTED` (#192). Every pair a BSSID belongs to is asked: the cleared half of one pair that is also half of an unattributed pair is still reported. `tests/test_alerts.c :: test_evil_twin_proximity_only_the_accused_half`.
+
+What it does not do: require a monotone climb rather than a min/max spread (the issue offered it as an alternative to the floor, and the floor is built), or carry the swing onto the `EVIL_TWIN` row as context when it is withheld (the `[x]` Twins view already shows the swing beside the pair, and the alert detail has no room budgeted for it). The stale-swing behaviour described above (an AP that stops beaconing keeps its last min/max until it is evicted) is unchanged.
 
 Tests: `tests/test_alerts.c`, the "Evil-twin Phase 3" block; each absence test names the mutation that turned it red.
 

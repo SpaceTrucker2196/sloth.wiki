@@ -5,9 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-11-11 (`SENSOR_UNDERVOLT`, `SENSOR_SOURCE_DOWN`: the sensor's own host and sources, `src/alerts/rules_sensor.c`). 2026-11-11 (#172: `PMKID_HARVEST`, `HANDSHAKE_HARVEST`). 2026-11-11 (#187 S2: `KARMA_PROBE_FORGE`, directed probe-response forgery). 2026-11-09 (#182: `GNSS_TIME_JUMP` late-read guard). 2026-11-08 (#186: `ADSB_EMERGENCY`, `src/alerts/rules_adsb.c`). 2026-11-03 (#173: a detail carries only what moves with the evidence; per-rule fixes listed under *Incident lifecycle*). 2026-11-03 (the four GNSS rules: `GNSS_JAMMING`, `GNSS_SPOOF_SUSPECT`, `GNSS_TIME_JUMP`, `GNSS_POSITION_JUMP`, `src/alerts/rules_gnss.c`). 2026-10-27 (per-type research assessments in [alert-assessments/](alert-assessments)). 2026-10-26 (#170: `first_seen` kept across every reopen; one `--db` row per finding). 2026-10-23 (#156: `BLE_HID_UNEXPECTED` form (b), `BLE_ADV_FLOOD` and `BLE_WATCHLIST` unchanged by `--ble-rotation-hints`); 2026-10-23 (#148: `BEACONING` capped at `bd.max_findings` per-destination findings plus one `beacon-overflow` finding).
-**Last updated**: 2026-10-21 (#144 slice 4: `BLE_ADV_FLOOD`, `BLE_HID_UNEXPECTED`, `BLE_WATCHLIST`; #144 slice 2: `BT_OWN_TRANSMIT`, the Bluetooth host's own transmissions).
-**Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
+**Last updated**: 2026-11-12 (#183: the self roster also takes permanent addresses, Wi-Fi phy address pools and netdev-less wireless devices; see "The sensor's own addresses"). 2026-11-12 (#187, #172: the evidence behind `KARMA_AP`, `KARMA_PROBE_FORGE`, `PMKID_HARVEST` and `HANDSHAKE_HARVEST` on the stream as `karma_suspect`, `harvest_station`, `harvest_chain`, JSONL 1.3.0, and as slothweb's WiFi card; slothweb shows the detail of `PMKID_HARVEST`, `HANDSHAKE_HARVEST`, `SENSOR_UNDERVOLT` and `SENSOR_SOURCE_DOWN`). **Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
 **Last updated**: 2026-10-20 (#106 slice B: `CAM_RTSP_UNAUTH`, anonymous RTSP DESCRIBE).
 
 ---
@@ -266,6 +264,15 @@ paced under their thresholds. Nothing transmits, and the handshake
 capture and export are unchanged. Every threshold is a judgement,
 labelled and tunable; the sources describe the mechanism, not a count.
 
+The tables the KARMA and harvest rules read (`KARMA_AP` and `KARMA_PROBE_FORGE`'s
+`[y]` rows, the harvest tracker's stations and chains) are on the stream
+since JSONL 1.3.0 as `karma_suspect`, `harvest_station` and
+`harvest_chain` ([[jsonl-schema]], *Credential lures*): the counts, one
+record per row, change-only, and a `gone` record when a row leaves its
+table. slothweb's WiFi view shows them as the "lures and key harvesting"
+card beside the access points ([[slothweb]]); the alert stays the
+verdict, the card the counts behind it.
+
 Since #187 the same rule also reports the **IE-fingerprint collapse**:
 how many distinct IE fingerprints the advertised SSIDs came back with,
 `, 1 IE fingerprint` or `, N IE fingerprints`, and nothing when any of
@@ -334,6 +341,93 @@ suppress" but "can the adversary reach the input". With no inventory
 configured nothing above applies and the heuristics are exactly as
 slice 1 left them — an operator who never writes a file must not
 silently lose detection.
+
+### The sensor's own addresses (#183)
+
+The other input that does not arrive over the air is the host's own
+interfaces. The **self roster** (`src/ownership.c`) holds every
+link-layer address this host owns, so a rule can tell "the sensor did
+this" from "a stranger did this". `MY_NETWORK_RECON` and
+`UNKNOWN_DEVICE` exonerate on it (`ownership_is_own_device()`, which also
+answers for `--known-mac`); `PM_FORGE`, `RECURRING_TRANSIT` and
+`BLOCKACK_ATTACK` still fire on it, one step lower and tagged
+`self (the sensor's own radio)`; device risk sets bit 64 (`SELF`, #191).
+No flag fills it. The PLATFORM poll stage (`st_platform_net()`,
+`src/poll.c`), which runs ahead of every rule, adds:
+
+- **every `iface` row's address, every tick** (`ownership_self_sync_ifaces()`):
+  Ethernet, the managed card, the monitor radio, bridges. An interface
+  that appears mid-run is rostered on the tick it appears, and an
+  address NetworkManager's per-connection randomisation gives the card
+  is the row's address, so it is rostered too.
+- **what the rows do not carry** (`g_platform.get_self_macs`, Linux:
+  `src/platform/linux_self.c`), asked on the first tick, whenever the
+  interface set's names or addresses change, and every 30 s
+  (`SELF_RESCAN_MS`) otherwise:
+  - every netdev's `IFLA_ADDRESS` **and `IFLA_PERM_ADDRESS`** from an
+    rtnetlink `RTM_GETLINK` dump: no `MAX_IFACES` (32) cap, and the
+    burned-in address of a card currently on a randomised or cloned one,
+    which it returns to when the setting changes;
+  - each Wi-Fi phy's `/sys/class/ieee80211/<phy>/macaddress` and
+    `addresses` pool: the address a monitor vif, AP or second station
+    created later will be given;
+  - every wireless device in an nl80211 `NL80211_CMD_GET_INTERFACE`
+    dump (`linux_wifi_get_wdev_macs()`, `WITH_WIFI` only), which is the
+    one source that names a device with **no netdev**: wpa_supplicant's
+    P2P device (`p2p-dev-wlan0`), whose locally administered address
+    sends P2P discovery probes, and NAN.
+
+All three are reads; nothing is configured (MISSION §2). An all-zero
+address and any address with the group bit set are refused. Entries are
+not removed when a poll misses them (an exoneration that blinks is worse
+than one slightly stale); the roster holds 128 (`MAX_SELF_MACS`) and,
+when full, the address confirmed least recently gives way, so the card's
+newest randomised address is never the one refused. The BSD, Windows and
+stub platforms have no `get_self_macs`: their `iface` rows are the whole
+roster.
+
+**Not covered: per-scan random addresses.** When a managed card scans
+with `NL80211_SCAN_FLAG_RANDOM_ADDR`, mac80211 or the firmware draws a
+fresh address per scan and no interface the kernel exposes ever holds
+it: neither rtnetlink, nl80211's interface dump nor sysfs names it, and
+the scan request and its notification carry the mask, not the address.
+Those probes are exonerated only by seqnum correlation to an associated
+address, as before. `ATTACK_PATH` keys on an IP and has no self tag; the
+sensor keeps no roster of its own IP addresses.
+
+### Two radios are not always two devices, nor two devices a twin (#188, #189)
+
+A field sensor's week of CRIT `EVIL_TWIN` rows (#188) were all benign:
+33 of 38 pairs one device's 2.4 and 5 GHz radios, the rest a same-OUI
+mesh, a carrier offload SSID from two customers' routers, and an ISP
+pair heard at -100 dBm on one or two beacons. The scorer
+(`twin_evidence_score()`, `src/alerts/rules_twin.c`; reasoning beside
+the weights in `src/alerts.h`) now asks before it weighs:
+
+- **One device?** BSSIDs at most two bytes apart, on two bands, first
+  heard within 10 s, are one device and no pair. An OUI is read only
+  from a globally administered address, and vendor-IE fingerprints are
+  compared only within one band. A BTM steer from a sibling address is
+  band steering and carries no weight.
+- **How sure, before CRIT?** A row resting only on soft signals needs
+  50 % confidence: a same-band vendor-IE mismatch beside a second
+  vendor's OUI, or beside a late arrival where a half is locally
+  administered (`twin.late_arrival_s`).
+- **Two devices meant to be there? (2026-11-12)** A carrier SSID every
+  subscriber's gateway broadcasts (exact names: `Spectrum Mobile`,
+  `xfinitywifi`, `XFINITY`, `CableWiFi`, ...) is -35 context,
+  `+carrier SSID`, which leaves every soft sum under the bar. A half
+  barely heard, its strongest reading at or under -92 dBm or fewer than
+  `twin.crit_min_beacons` (5) beacons heard, keeps a soft row at WARN,
+  `+faint`.
+
+Hard signals (attacker-tool OUI, a BTM steer from another device, an
+inventory mismatch, the deauth-then-twin chain) are untouched by every
+one of these. `EVIL_TWIN_PROXIMITY` (#189) is reported only for a BSSID
+in such a pair, with its swing's minimum above -92 dBm and the sensor
+not moving, and since 2026-11-12, on a pair the attribution ladder has
+attributed, only for the accused half. Per-pair outcomes and costs:
+`docs/wiki/alert-assessments/EVIL_TWIN.md`, `EVIL_TWIN_PROXIMITY.md`.
 
 ### Corroboration before intent (#94)
 
@@ -482,6 +576,13 @@ the headline rules per tier:
   `ATTACK_PATH`, `WPS_PIN_BRUTE`, `WPS_PBC_RACE`,
   `WPS_PIXIE_LIKELY_SUCCESS`
 
+The two HTTP rules, `ATTACK_PATH` and `ATTACK_TOOL_UA`, judge requests
+only and key on the client that sent them (#197). A paired response row
+in the HTTP ring carries its request's host and path but is sourced from
+the server, and `ATTACK_PATH` used to fire it as a second CRIT naming
+the server as its own attacker; see
+[alert-assessments/ATTACK_PATH](alert-assessments-ATTACK_PATH).
+
 ### Own operational state
 
 These rules report on sloth's own sensor rather than on the network, and
@@ -552,6 +653,12 @@ create/resolve pair per toggle.
   for the rest, which each feed one domain beside them. A source not
   configured never fires. The detail carries the reader's own word, the
   state and the freshness band, never an age in seconds (#173).
+
+Both details are on slothweb's audited list since 2026-11-12
+(`web/src/web_alertfmt.c`), so its Alerts view shows them rather than
+withholding them: every field is the host's own text (an hwmon id and
+its driver's label; a source's name, kind, endpoint and reader's word,
+the strings its `source_status` row already carries to slothweb).
 
 ### Bluetooth Low Energy advertisements (#144 slice 4)
 

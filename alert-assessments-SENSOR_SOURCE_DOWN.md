@@ -12,7 +12,8 @@ None. An own-operational-state kind (`tests/test_research_corpus.c :: test_own_s
 
 - the alert detail: source name, kind, endpoint, state, the reader's own word (`not open`, `exit: iface_gone: ...`, `error: connection refused`, `no frame yet`) and the freshness band;
 - the `source_status` row, written the moment its state changes, and the `sys_status` batch's `sources_down` (docs/wiki/jsonl-schema.md);
-- `sensor_health`'s per-stream liveness fields for the pcap streams.
+- `sensor_health`'s per-stream liveness fields for the pcap streams;
+- slothweb's Alerts view, which shows the detail since 2026-11-12 (`web/src/web_alertfmt.c`: every field the host's own text, the same strings the `source_status` row carries).
 
 ## Benign causes
 
