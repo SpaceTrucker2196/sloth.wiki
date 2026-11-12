@@ -6785,8 +6785,181 @@ epoch is not seen, since at 1 Hz that gap is a whole-second step's.
 - 2026-11-10 — [[fleet]] (#192 F1 review): the export holds each line to the importer's own checks before sending it (a stored value outside the importer's ranges no longer refuses a peer's whole answer at every pull; the row is left out and its kind marked truncated); the pull refuses a transfer coding and a second `Content-Length`; the importer takes altitude to 100,000 m as `web_loc_set()` does.
 - 2026-11-11 — [[fleet]] (#192 F2): the Fleet tab (`web/ui/fleet.js`): the sites on an SVG map with the distance between each pair, per-peer health cards, "seen at more than one site" for Wi-Fi, BLE, APs and probed SSIDs with a per-site timeline; `/api/fleet/overview` and `/api/fleet/shared`; the pull's backfill of a kind cut at its cap (`next=1`, `next_<kind>` cursors, `kind=&after=` pages, the state in slothweb.db's `meta`). Updated [[slothweb]].
 - 2026-11-11 — [[fleet]] (#192 F2 review): an alert answer whose reader scan (20,000 rows) stops short of the floor is cut and backfilled from the scan's oldest row (`web_sdb_alerts_upto()`); an F2 puller against an F1 peer retries without `next=1` (`pages_refused`), so a fleet upgrades a host at a time; the shared list's verdicts in one pass per table; the budget checked between its lookups.
+
+## 2026-11-11 — device risk: anonymity counts once, own devices exempt (#191)
+
+`device_risk_score()` put 97% of a field sensor's devices in HIGH,
+because four near-collinear anonymity signals (randomised MAC, unknown
+vendor, no hostname, probe-only) summed to three. They are now one point
+between them, so anonymity stops at MED and HIGH takes an evidence
+signal (a cleartext credential or an alert naming the device's IP), CRIT
+both. Bit 64 (`SELF`) marks the sensor's own interfaces and rostered
+devices, which record no anonymity signal. `00:c0:ca` resolves to Alfa Network.
+slothweb scores from `risk_signals` in every scope and no longer reads
+the stored `risk_level`, so rows stored under the old sums read at the
+new level. The replay golden file's three probe-only device rows move
+from HIGH to MED. `docs/views/devices.md`, [[posture-report]], [[capture-scope]],
+[[slothweb]].
+
+## 2026-11-11 — the "self" tag is the sensor's own interfaces only (#183)
+
+`PM_FORGE`, `RECURRING_TRANSIT` and `BLOCKACK_ATTACK` tag a finding
+"self" and demote it one step only for an address on the self roster,
+no longer for a `--known-mac` device, which was being described as the
+sensor's own radio. `ATTACK_PATH` has no self tag yet: the sensor keeps
+no record of its own IP addresses. [[alerts]].
+
+That left a rostered device passing repeatedly at full WARN. Owner
+ruling 2a: `RECURRING_TRANSIT` demotes a `--known-mac` device one step
+and tags it "rostered device", in its own words; "self" wins for an
+address on both rosters, and the key is unchanged. `PM_FORGE` and
+`BLOCKACK_ATTACK` are not softened by the roster: the station they
+name may be the one under attack.
+
+## 2026-11-11 — `EVIL_TWIN`: one device's own radios are not a pair (#188)
+
+Every CRIT row on a field sensor over six days was the 2.4 and 5 GHz
+radios of one box. A pair whose BSSIDs differ in at most two bytes, on
+different bands, first heard within 10 s of each other is one device.
+A locally administered BSSID has no OUI to compare, vendor-IE hashes are
+compared within a band only, a steer from a sibling address is not a
+hard signal, and a soft-signal CRIT needs 50% confidence. A rogue on a
+locally administered address, which that left at WARN and 35%, reaches
+CRIT again through a late arrival (owner ruling 3b): `+late-arrival`,
++20, when the later half was first heard 120 s or more
+(`twin.late_arrival_s`) after the earlier one, the earlier one has been
+heard since, and the sensor has been at rest that long. It only
+corroborates other evidence, and only on a pair with a locally
+administered half: two globally administered addresses are scored on
+their OUIs as before (a same-vendor or OUI-only pair 20%, a two-vendor
+pair with a vendor-IE mismatch 55%).
+An AP that drops out and returns is not a late arrival: the beacon
+table remembers the BSSID/SSID pairs it has dropped (4096, for the
+session) and only a name new on its address counts, which also
+replaces the full-table guard. Limits: once that memory overflows, an
+entry it does not know is not counted until it reaches back a day; and
+a transmitter can announce the name it will copy ahead of time and be
+a return. The deauth-then-twin chain (`twin-chain:`) takes its pair from
+the same scorer (owner ruling 4a): a flood against one radio of a
+dual-band device no longer names and taints the other, a locally
+administered half is admitted on evidence and not on its first three
+bytes, and two inventory-approved radios are not each other's rogue.
+Limit: a copy on a locally administered address with no evidence of its
+own is not named under a flood. [[alerts]], [[evil-twin-reproducer]],
+[[action-frames]], [[cli-reference]]; `docs/views/twins.md`.
+
+## 2026-11-11 — `EVIL_TWIN_PROXIMITY` needs a twin (#189)
+
+The rule fired on any BSSID with a 15 dBm swing in 60 s; 254 of 300
+firing BSSIDs had no same-SSID twin. It now fires only for half of a
+candidate pair, with the window's minimum above -92 dBm, and not while
+a GNSS fix in the last 60 s shows the sensor moving. [[alerts]],
+`docs/views/twins.md`.
+
+## 2026-11-11 — posture report while running, one record per session (#190)
+
+`--report-interval SECS` writes `report.live.*` beside the report path;
+`--report-history` keeps `report.<UTC session start>.*` at exit so a
+restart no longer replaces the last session's record. A killed session's
+live file is set aside as `.unclean`. `SIGUSR1` forces a live write and
+is blocked in the worker threads. Nothing prunes the per-session files.
+[[posture-report]], [[cli-reference]], [[deployment]], [[retention]].
+
+## 2026-11-11 — slothweb: the presence strip coloured by the sun at the sensor
+
+Owner ruling ("color the 24 hour presence based on night sunrise day
+sunset"): a present cell of G5 takes `--sun-night`, `--sun-rise`,
+`--sun-day` or `--sun-set` by the sun's elevation at the sensor's own
+position (`/api/gnss`: the fix, else `loc`), computed on the page by
+`web/ui/sun.js`; no position or a cell over an hour keeps the one ink,
+and says so. G5's ruler is drawn in the three tables' headers with the
+phases as a band. R1 gains its second exception, for G5 only
+(`docs/web-visual-spec.md`, `web/README.md`). [[slothweb]].
+
+## 2026-11-11 — every key of a metric on the Activity graph, a colour a key
+
+Owner request ("make the activity page able to show all the keys on the graph with color coding") and ruling: R1's one ink is set aside for this one graph mode (recorded at the head of `docs/web-visual-spec.md` and under R1 in `web/README.md`). The Activity graph drew one key over its band, the others only as small multiples. A `keys: one` / `keys: all` button (kept as `act.allkeys`, one key the default) now draws every key the key picker holds as its own line on one shared y-scale, each in the key's hash colour (`ipColorIndex()`, the colour the key already has as an address or a device swatch). A ranked, numbered legend lists every key with its latest value, largest first; the top five lines carry rank and key at their end; hover, focus or a pick draws one line last in colour and the rest in `--rule`; the band is drawn only for a picked key; a device's entry opens its drawer; a presence metric is stacked strips. Data: the new `/api/series/all` (`web/src/web_allkeys.c`), each key merged into at most 480 cells, keys in byte order, at most 32 to an answer, the 256-key cap said as `listed` of `total` and in the caption as "256 of 300 keys". `web/ui/allkeys.js`, `web/tests/test_allkeys.c`. [[slothweb]].
+
+## 2026-11-11 — satellites coloured by constellation; the emitter report in two columns
+
+Two owner requests on slothweb. The GNSS tab colours each satellite by its constellation, one key-palette colour per `gnssid`, in the sky plot, its trails, both tables' GNSS column and a key under the sky; C/N0 keeps its heat in the signal cells. The emitter report's sections show two columns, the field and what was observed; where a value came from is its tooltip. [[gnss]], [[slothweb]].
+
+## 2026-11-11 — slothweb: triage notes on anomalies and links between findings
+
+Owner request. An anomaly is triaged through the alert's own rows, routes, states and guards (`POST /api/frrs/triage` takes an anomaly id, `tid` in `/api/anomalies`: "a" + FNV-1a 64 of rule, metric and key; the finding, every episode of it, as an alert's is every incident of its key; each row records its episode and a state from an earlier episode is answered as carried; `anom_subject` keeps the descriptor so a note outlives the engine's 24 h and a hash collision is refused). Operator links from an anomaly to an alert, another anomaly or a device (`relation`, `POST /api/frrs/relate`, `GET /api/frrs/related`), read from both ends, a gone end "no longer held". Candidates on the same MAC or address within 600 s offered, never stored ("possibly related, not established"). slothweb.db v8 (additive; v7 to v8 migration and its failure tested). Evidence bundle: `alert.related`, `device.related`. UI: `web/ui/notes.js` (`SlothNotes`), four hooks in app.js. Tests: `web/tests/test_notes.c`, `test_store.c`. [[slothweb]].
+
+## 2026-11-11 — slothweb: every signal graphic is an S-meter on its band's scale
+
+Owner rulings. Every signal graphic on the page is a receiver's S-meter bar (G2's range sparkline replaced; `glyph.g2()` kept, no caller). 6 dB per S-unit on the scale of the band heard on, from one table (S9 = -47 dBm at 2.4 GHz, -54 at 5 GHz, -56 at 6 GHz: the free-space path-loss offset against 2442 MHz), which amends the visual spec's R3; the S reading beside the dBm, stepped in tens past S9; two peak-hold ticks for the window's least and greatest; the face and every band's S9 said once per table; "band unknown: 2.4 GHz scale" where a row names no band. The GNSS and ADS-B signal cells take the same face on dB-Hz and dBFS with no S-units, and the GNSS trail column is gone. The `rf` member gains `radio`. [[slothweb]].
+
+## 2026-11-11 — slothweb: the presence ruler and its words in the sensor's time zone
+
+Owner ruling on the sun-phase strip: G5's ruler ticks its midnights in the sensor's zone, not the viewer's clock, so the ticks and the sun band agree, and the words' sunrise and sunset times are in the same zone and name it (`sensor time (slothweb's host), UTC-7`); every other time on the page stays the viewer's. The zone is `utc_offset_s`, which `/api/devices` and `/api/history/devices` now report (slothweb's host's offset, taken as the sensor's; a copied sloth.db read elsewhere shows that machine's). One offset, the window's end's, serves the ruler: a range over a day says so. No offset from the server: the viewer's clock, named as that. [[slothweb]].
+
+## 2026-11-11 — keys: all walks every key, not the key picker's 256
+
+Owner rulings on the first build: "lift the cap", dimmed lines "a little more visible", the hour tier kept for 30 d. `/api/series/all` now answers the union of the rollup's keys and the keys the store holds a bucket of in the window (`web_store_keys_after()`, a seek a series), 128 to an answer and fewer when it is full or has run 100 ms, `total` on the first. The page draws what has arrived under `loading N of M keys`, drops the read on a metric, scope, window or mode change and stops it when the view is left; the graph holds 8,192 keys and a read stops at 60 s, either said in the caption as `N of M keys`. Past 256 keys the 256 largest are lines and the rest the range they span in each cell; the legend keeps 200 entries in the page under a filter box. Unfocused lines are `--faint`, not `--rule`. The key picker keeps its 256. [[slothweb]].
+
+## 2026-11-11 — slothweb: the hour-of-week grid always drawn, provisional cells marked
+
+Owner ruling ("it always only has one tile highlighted"). All 168 cells of G4 are always drawn; an all-warming grid is 168 `--rule` tiles under the now outline, not the outline alone. A warming cell with a sample (1 <= n < 3) is provisional: a `--tui-dim` bar on its tile, 1 px for 0 so far, a quarter, a half or three quarters by thirds of the provisional scale (0 to 1 for shares, 0 to the largest sampled mean otherwise), never a heat token and never the whole tile. A never-sampled cell is the bare tile; no baseline is R5's dash and `no data`. The caption names the scale and counts fed, provisional and not yet observed cells. R8, F3 and G4 amended in `docs/web-visual-spec.md` and `web/README.md`; [[slothweb]] also records what a restart costs the baseline (the start hour always, the stop hour too when it is an earlier one).
+
+## 2026-11-11 — slothweb: an SSID's detail, vendor research at the drawer's foot, the Probes tab
+
+Three owner requests. (1) Every SSID on the page is selectable and opens an SSID detail drawer from the new read-only `/api/wifi/ssid?ssid=` (base64url of the octets, compared with `=`): BSSIDs now and once, associated and probing stations, 24 h presence, KARMA and twin findings, alerts by BSSID or the SSID's key component with a work-bounded walk; `web/src/web_ssidview.c`, `web/ui/ssid.js`. (2) The device drawer's vendor research moved to the drawer's foot (`#dr-vendor`); Lookup unchanged. (3) New Probes tab from `/api/probes/clients|ssids|shared|groups` over sloth.db only (no store): stations heard probing and what sloth ties each to, networks searched for, an inverse-frequency similarity (`w = ln(N/df)`, at least `min` shared uncommon names) and groups; `web/src/web_probes.c`, `web/ui/probes.js`. [[slothweb]], [[capture-scope]].
+
+## 2026-11-11 — host status, every source and the attached receivers; slothweb's Sensor health page
+
+Owner request: list every radio, SDR and GPS in sensor health, add voltage, temperatures and CPU, and graph status and trends. The sensor writes four new record types once a minute (JSONL 1.1.0, `src/sys_status.c`): `sys_status`, `sys_sensor`, `source_status` (all seven sources, a source the command line did not enable as `not_configured`) and `receiver_hw` (USB devices matched against a table of receiver IDs from usb.ids, wireless interfaces, Bluetooth controllers). Everything is the text of a regular file under /proc or /sys through two new platform ops; no ioctl, no device node, no helper; a missing reading is absent, never zero; USB serial numbers are not read; a source is tied to a receiver only where sysfs ties them. A batch also goes out at once when a held band gets worse, never for a recovery. A replay reports no host. slothweb keeps the newest batch (`/api/sys`), shows the sources and receivers as tables, the host as tiles, and trends as G1 and G5 with a window of 1 h to 30 d and a trend word by a stated rule; eight metrics in the existing tiers, the keyed four in a new `sys` class, no store version change, none scored by the anomaly engine. [[jsonl-schema]], [[slothweb]], [[deployment]].
+
+## 2026-11-11 — slothweb: anomaly triage follow-up, and its store step resequenced
+
+Owner rulings: a triaged-out state carried from an earlier episode dims the card at once, the "earlier episode" mark kept on it (a carried incident never dims); an alert may be linked to a device with no anomaly in it (alert to alert and device to device stay refused); a BLE advertiser is a link kind, named by address and address type as the TACDB names one, "no longer held" once the ledger has let it go, the anonymous type refused, no name stored; the Anomalies view's table form carries the triage chip and panel. The fleet (#192) reached main first with slothweb.db v8, so `anom_subject` and `relation` are v9, migrated from a v8 file with the fleet's rows untouched. `web_frrs_verdicts()` reads alerts' triage rows only, so an anomaly's decision neither travels in the fleet export nor takes its limit. [[slothweb]].
+
+## 2026-11-11 — plain notes on devices and the rest; slothweb-mcp and the agent's write path
+
+**Source**: owner request 2026-11-11 ("an openclaw agent will need to read the data thru an mcp and add notes to anomalies, devices, and other observations and devices").
+
+Slice 1: plain notes (`web/src/web_notes.c`, `web/ui/subnotes.js`) on six kinds of subject (device, BLE advertiser, SSID by its octets, GNSS satellite, aircraft, APRS station), append-only with retraction as a row, only retracted notes folding at the caps (64 a subject, 20,000); `GET /api/frrs/notes`, `GET /api/frrs/notes/marks`, `POST /api/frrs/note`; `/api/glossary`; slothweb.db v10 (`note`, `relation.via`) with its migration from v9, its failure case and the chain from v7; `via` gains `agent`; the bundle's `device.notes` and `ble.notes`.
+
+Slice 2: `slothweb-mcp` (`web/mcp/`, `make web-mcp`), an MCP server over slothweb's HTTP API on loopback, 22 read tools and 5 write tools; `slothweb --web-agent-secret PATH` and the `X-Slothweb-Agent` header (`web/src/web_agent.c`): a write proving the run's secret, from loopback with no Origin, is recorded `via: agent`; one without the header can never be; a wrong secret is 403. New page [[slothweb-mcp]]; [[slothweb]], [[cli-reference]].
+
+## 2026-11-11 — KARMA_PROBE_FORGE (#187 S2); PMKID_HARVEST and HANDSHAKE_HARVEST (#172)
+
+**Source**: #187 and #172, integration round 2026-11-11.
+
+#187: `KARMA_PROBE_FORGE` (T1557, WARN/CRIT) for a BSSID answering stations' directed probe requests for SSIDs it never beaconed, the classic KARMA radio that `KARMA_AP`'s beacon fan-out cannot see. `src/karma_detect.c` records answers paired to their requests; the `[y]` view gains an FR column; knobs `karma.forge_ssids` and `karma.forge_window_s`. Sources: Dai Zovi & Macaulay 2005, airbase-ng. S3 (probe-response latency) not built: no primary source. `karma.ssid_thresh` is now bounded by `MAX_AP_SSID_HISTORY` (8), since a larger value could never be reached and switched `KARMA_AP` off silently.
+
+#172: `PMKID_HARVEST` and `HANDSHAKE_HARVEST` (T1040), from `src/harvest_track.c`, which joins association requests, EAPOL-Key messages and deauthentications. Five `harvest.*` knobs, all heuristic. Sources: Steube 2018, the hcxdumptool README, and §12.7 as the collector cites it. Tests use hand-built frames, not pcap fixtures. [[alerts]], [[alert-remediation]].
+
+## 2026-11-11 — own-state alerts, the beacon memory on sys_status, designated networks (JSONL 1.2.0)
+
+**Source**: owner requests 2026-11-11.
+
+`SENSOR_UNDERVOLT` (WARN) and `SENSOR_SOURCE_DOWN` (WARN; CRIT for the monitor radio and the IP capture), own-state kinds read off `sys_status` (`src/alerts/rules_sensor.c`), held across flaps and resolved with the new `alert.resolve` reason `recovered` after 120 s clear. `sys_status` gains `beacon_recall_*`, the state of the memory behind EVIL_TWIN's late-arrival signal; slothweb's Sensor health says whether that signal is on or quiet. A new change-only `ownership` record carries the `--my-ssid` and `--my-bssid` rosters and the known-device roster's count (not its MACs); slothweb (`web/src/web_own.c`) marks designated networks "yours" in the SSID drawer, Probes and the WiFi AP table. [[jsonl-schema]], [[slothweb]].
+
+## 2026-11-11 — slothweb: the agent secret by group, agents retract agents' notes, restarts inside an hour
+
+**Source**: owner request 2026-11-11 (the OpenClaw agent on the same machine).
+
+`--web-agent-group NAME` writes the agent secret `0640` in a group holding slothweb's user and the operator, so `slothweb-mcp` needs no sudo; `slothweb.service` gains `RuntimeDirectory=slothweb` and gives `fchown` back to its filter. An agent may retract only notes written `via: agent` (`403 not_agent_note`); the page may retract any. slothweb.db v11 `anom_cover` keeps each run's observed minutes, so an hour split by a restart is judged on all runs' minutes and fed from the minute tier; a kill loses only the minute in progress. [[slothweb-mcp]], [[slothweb]], [[deployment]].
 - 2026-11-11 — [[fleet]] (#192 I5): locating an emitter two or more of the owner's sites hear, from each site's RSSI by sloth's own model (`src/rf_model.h`, now a leaf both sloth and slothweb link; ITU-R P.1238-10), with a one-sigma band, receivers calibrated by another site's own radio (`own=1`, the header's `own_macs`, bounded +/-20 dB, 2.4 GHz Wi-Fi only), readings paired within 120 s on skew-corrected clocks; two sites give the range circles' crossings and the nearer site by dB, three a least-squares fix; `/api/fleet/locate`, the overview's `calibration`, the map's located emitters and metre scale. A stored 0 dBm is no reading, and an ARP-only device takes its probe reading. Updated [[slothweb]], `web/README.md` and `research/papers/rssi-distance-estimation.md` ("Two or more sensors").
+
+## 2026-11-11 — slothweb-mcp `--from-loopback`
+
+A slothweb bound to the host's Tailscale address (`--web-bind
+100.x.y.z:8770`) listens on nothing at `127.0.0.1`, and a connection to
+the bound address comes from that address, so `slothweb-mcp` could not
+write to it. `--from-loopback` binds `127.0.0.1` (or `::1`) as the
+source before connecting, as `curl --interface 127.0.0.1` does; slothweb
+sees a loopback peer and takes the agent secret by its existing rules.
+A loopback source reaches this host only, so it needs no
+`--allow-remote`. [[slothweb-mcp]] section 7 adds the setup for an agent
+on another machine, through `ssh -T`. [[cli-reference]].
 - 2026-11-11 — [[fleet]] (#192 I6): GNSS regional or local. The export's `gnss=1` (the newest fix and the tracked median C/N0 on the `gnss` line; `gnss_event` lines, the four GNSS keys' `alert_incidents` of the week); the pull samples each receiver (coverage spans and a week's reference position kept in slothweb.db `meta`, no schema step); each GNSS incident and each JAM_IND / CN0_DROP the samples show classified regional (same class at a site within `--peer-gnss-region-km` within 120 s), local (covered sites silent) or undetermined (none covered); the baseline between static sites against 3 x (eph + eph) with the site past its own bound named; a clock step at one site named to it, the skew beside it; `/api/fleet/gnss`, the overview's `gnss`, the Fleet tab's GNSS panel. The window and the region are choices with no source, said so in the page and the route's `basis`.
+- 2026-11-11 — [[fleet]] (the merged views, owner request "combine data from all sloth hosts in the web ui make non local devices and data show in a grey state"): `/api/devices`, `/api/wifi/aps` and `/api/ble` carry the peers' rows (`web/src/web_fleetview.c`): a local row another host reported gains `sites`, a key only a peer reported follows the local rows on the page that ends the list as `"remote": true` with `site` and only what `peer_sightings` holds, at most 100, in the route's own sort, never a key this site holds; `/api/device/{mac}` and `/api/ble/{addr}` answer for a peer-only address with each host's row and `note` naming the hosts that saw it; `fleet=0` is the route's own answer byte for byte, nothing merged without a `--peer` or outside Hybrid; the page draws remote rows grey with the host's name, a `+name` on shared local rows, and a per-view "This site / All sites" choice (`fleet.devices`, `fleet.aps`, `fleet.ble`). Display only: no risk, alert, anomaly, baseline, series, triage, tile count or export reads them. No schema change.
+- 2026-11-11 — [[fleet]] (the merged views, the Probes tab): `/api/probes/clients` and `/api/probes/ssids` carry the peers' `probe` rows in the route's window (`web/src/web_fleetview.c`): a station with no `probe_clients` or `pnl_clients` row here is a remote row with its MAC, the SSIDs the peers heard it ask for and the times, every sloth.db-only member `null` or absent; an SSID no `pnl_ssids` row names is a remote row with its counts `null`; a local station or SSID a peer also heard gains `sites`, one a peer; `/api/device/{mac}`'s `fleet` gains `probe_rows`; `fleet=0` is the route's own answer byte for byte; `/api/probes/shared` and `/api/probes/groups` never merge (the similarity is this site's). The page: grey rows with the host's name, `+name`, "This site / All sites" kept as `fleet.probes`, a grey station opening its drawer, a grey network listing its hosts. No schema change.
 - 2026-11-11 — [[fleet]] (#192 I7): aircraft across the sites. The export's `adsb=1` (an `adsb_rx` line: the decoder's state and messages/s and its demonstrated coverage, the farthest airborne position per 30-degree sector over 24 h from the site's own position; `aircraft` lines for sloth.db's `adsb_aircraft` rows changed within 6 h, the current visit's newest position, each held to the importer's checks); stored as peer_sightings kinds `aircraft` and `adsb` (two days, 3,000 rows a peer) and `meta` `fleet.adsb.<peer>`, no schema step; an I6 export refuses `adsb=1` and the puller falls back for the hour. `/api/fleet/aircraft` classifies each aircraft confirmed (two receivers at overlapping times), unconfirmed (inside another receiver's demonstrated sector and 4/3-earth horizon while it answered, was not cut and heard others, yet never heard it), out of that receiver's coverage, or undetermined with its reason (`single_receiver` today), and flags two receivers' positions further apart than the aircraft could fly; the overview's `aircraft`; the Fleet tab's aircraft panel with a polar coverage plot per receiver. Basis `research/adsb/multi-receiver-verification.md` (new: Strohmeier, Lenders and Martinovic's survey, section V-F, and the radio horizon); the thresholds are choices, said so. Updated [[adsb]], [[research-corpus]] and `web/README.md`.
 - 2026-11-11 — [[fleet]] (#192 I7 review): the aircraft cross-check's paths to a false `unconfirmed` closed. An export whose aircraft read never ran (no `sloth.db`, budget spent, body full) now says `truncated_aircraft`, not an empty complete list; a peer read at its 3,000-row cap, or a comparison out of room, reads as a cut answer. A sector's reach is the median of its hourly farthest position, so one bad decode or a ducting evening cannot stretch it; the horizon credits no antenna height and needs the receiver's own altitude (`no_site_altitude` otherwise). A position's time is bounded by `pos_prev` (sloth rewrites a held position each heartbeat), which widens the window, asks the second receiver to be hearing others at both ends of it, and widens the mobility allowance instead of flagging a stale position as a jump. The research document's horizon is now the stated 4/3-earth derivation, its survey quotations re-checked against the PDF.
+- 2026-11-12 — [[fleet]] (the merged views, the ADS-B tab): `/api/adsb` and `/api/adsb/seen` carry the peers' `aircraft` rows (#192 I7's, `web/src/web_fleetview.c`): an address neither the panel's table nor (for the inventory) `sloth.db`'s `adsb_aircraft` holds is a remote row with what the peer's line held (address, callsign, squawk, category, emergency, on-ground, its newest altitude as `alt`, speed, track, position, RSSI, messages, the times), the decoder's state, rates, alert and track absent; the table takes only a peer's aircraft from the last 660 s plus a pull interval, the inventory those in its `days` window and its `q`; a local aircraft a peer also heard gains `sites`. `/api/adsb/aircraft` gains `fleet` naming the hosts and each one's row, `remote` when this site holds nothing of it. `fleet=0` is each route's own answer byte for byte. The page: grey rows with the host's name, `+name`, "This site / All sites" kept as `fleet.adsb`, a peer's aircraft on the plot as a grey ring at its last position labelled with its host and no track; the Radar dome asks `fleet=0`. I7's cross-check untouched; no schema change.
 - 2026-11-11 — [[fleet]] (#192 I2, I3, I4, I8): identity across the sites. slothweb's `--my-ssid` and `--my-bssid` (this site's own networks, which sloth.db and the stream do not carry); the export's `ident=1` (`own_net` lines, replaced at each answer that counts them; on ap lines `ie_fp`, `vie_fp`, `wps_manuf`, `wps_model`, `wps_num` from the FRRS ledger and `attacks`, `attack_first`, `attack_last` from the `EVIL_TWIN` and `KARMA_AP` keys naming the BSSID at a field, read by `web_sdb_ap_attacks()`); peer_sightings kind `own_net` and meta `fleet.ident.<peer>`, no schema step; `/api/fleet/findings` (I2 probing for another site's own SSID, randomised MACs left out, known clients exonerated; I3 a site's own BSSID or SSID heard beyond its reach and one BSSID at two places at once; I4 one fingerprint with an attack alert at two sites, in order; I8 known against incident, peer verdicts shown and never applied); each check that needs distance judged against an AP's P.1238 reach to the site's weakest AP signal less 20 dB, so the owner's two sites, 16.8 m apart, read `co_located`; the overview's `findings` and the Fleet tab's identity panel.

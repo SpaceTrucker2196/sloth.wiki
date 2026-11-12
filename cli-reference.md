@@ -21,8 +21,7 @@ only that each flag and key is here.
 `src/views/dashboard_bands.c` (`draw_persist_badge`) for the status
 badges.
 
-**Last updated**: 2026-11-11 (slothweb's `--my-ssid` and `--my-bssid` at most 16 of each, as sloth; set both, #192 I2-I4 review); 2026-11-11 (slothweb's `--my-ssid` and `--my-bssid`, [[fleet]], #192 I2, I3); 2026-11-11 (slothweb's `--peer-gnss-region-km`, [[fleet]], #192 I6); 2026-11-10 (slothweb's `--peer`, `--peer-interval-secs`, `--peer-allow-outside-tailnet`, [[fleet]], #192 F1); 2026-11-09 (`--adsb beast://`, the decoder's Beast output, #186); 2026-11-09 (`--adsb sbs://`, the decoder's SBS output, #186); 2026-11-08 (`adsb.emerg_hold_s`, #186); 2026-11-07 (the `^` ADS-B view key, [[adsb]]); 2026-11-05 (`--aprs SPEC`, [[aprs]], and its exit-2 refusals); 2026-11-05 (`--adsb SPEC`, [[adsb]], and its exit-2 refusals); 2026-11-03 (the twelve `gnss.*` knobs of the four GNSS rules); 2026-11-02 (the `#` GNSS view key, [[gnss]]); 2026-11-02 (slothweb's `--web-serve-evidence-pcap[=remote]`); 2026-10-27 (a pointer to slothweb's flags, `--pcap-dir` among them); 2026-10-27 (`--location`, `--gps`, `--gps-allow-remote`, `--gps-baud`, the `gps.*` knobs, the exit-2 refusals); 2026-10-26 (`make install-service` writes `/etc/default/sloth` only where absent); 2026-10-26 (`sloth-ble-scan` review: the bind wait, `--down` on an unregistered hciN, exit 1 causes); 2026-10-26 (`sloth-ble-scan`, its `--down` and `--delay`, and the units `make install-service` adds); 2026-10-26 (the five `rf.*` distance knobs); 2026-10-26 (#170: `--db-compact-alerts`, and its review: the un-checkpointed SRC refusal, the immutable read, DST's owner); 2026-10-26 (#166: `pcap.retain_days`, the `--pcap-dir` age sweep); 2026-10-23 (#153: `make deploy-test`); 2026-10-23 (#156: `--ble-rotation-hints`, internal use only, off by default, feeding only the `[*]` estimate); 2026-10-23 (`--bt-monitor` decodes both advertising report events, every report); 2026-10-21 (#144 slice 4: the `*` BLE view key, `ble.flood_window_s`, `ble.flood_distinct_addrs`, `ble.flood_rate`, `ble.hid_rotate_addrs`, `ble.hid_rotate_window_s`; #144 slice 3: `--bt-capture PATH`, the Ubertooth stream; #144 slice 2: `--bt-monitor`, the DLT 254 replay route, `--iface bluetoothN` refused); 2026-10-20 (#106 round 2: `camera.join_fresh_secs`; #82: `wps.pixie_silence_s`, `wps.pixie_success_window_s`; #92: `--collect-handshakes` also gates alert evidence pcaps).
-
+**Last updated**: 2026-11-11 (slothweb's `--peer-gnss-region-km`, [[fleet]], #192 I6); 2026-11-11 (`slothweb-mcp --from-loopback`, for a slothweb bound to the host's Tailscale address, [[slothweb-mcp]]); 2026-11-11 (`--my-ssid`, `--my-bssid`: exported as the `ownership` record; no flag changed). 2026-11-11 (slothweb's `--web-agent-group`, the agent secret `0640` in a group; `slothweb-mcp --secret-file` reads such a file, [[slothweb-mcp]]); 2026-11-11 (the five `harvest.*` knobs, #172); 2026-11-11 (`karma.forge_ssids`, `karma.forge_window_s`, #187 S2); 2026-11-11 (slothweb's `--web-agent-secret` and the `slothweb-mcp` binary's flags, [[slothweb-mcp]]); 2026-11-11 (slothweb's `--my-ssid` and `--my-bssid` at most 16 of each, as sloth; set both, #192 I2-I4 review); 2026-11-11 (slothweb's `--my-ssid` and `--my-bssid`, [[fleet]], #192 I2, I3); 2026-11-11 (slothweb's `--peer-gnss-region-km`, [[fleet]], #192 I6); 
 ---
 
 ## Synopsis
@@ -52,6 +51,8 @@ single mode driven by flags.
 | `--handshake-retention` | `DAYS` | `7` | Age-out window for the artifacts above. Swept at startup and once a day while running; artifacts last written before the window are deleted. `0` = keep forever. Alias for `--tune handshake.retention_days` (#120). Whole-file granularity by mtime, so `eapol.22000` goes only once nothing has been appended for the whole window. A failed delete is counted and shown in the `[e]` header, never silent. → [[retention]] |
 | `--report` | `FILE.md` | off | On exit, write a Markdown posture report (alerts by severity + MITRE technique, cleartext creds, high-risk devices). → [[posture-report]] |
 | `--report-json` | `FILE.json` | off | Same rollup, structured for SIEM diff. |
+| `--report-interval` | `SECS` | `0` (off) | Also write the report **while running**, every `SECS` seconds (`0..86400`; anything else exits `2`), to a *live* file beside each report path: `report.md` → `report.live.md`, `report.json` → `report.live.json` (#190). The live file is the same rollup with `Session end: (running)` and an `As of` stamp (JSON: `"session_end": null`, `"running": true`, `"as_of"`), so it cannot be read as a signed-off record. It is rendered to a hidden temporary (`.report.live.md.tmp`, `0600`, `O_EXCL`), synced, and renamed over the live name, so a reader sees the previous complete report or the new one. A failed write leaves the previous live file as it was and no temporary, is announced once on stderr (`live report export failed: …`), and is retried at the next interval; it never stops the sensor. **`SIGUSR1`** writes the live report at once, with or without an interval (`systemctl kill -s USR1 sloth-sensor`). The live file is removed when the session's shutdown report is written. One found by a later session (at its first live write, or at its shutdown if it wrote none) was left by a session that never signed off (OOM kill, power loss): it is kept as `report.<UTC mtime>.unclean.md` (`_2`…`_99` if taken) before the name is reused or removed, and if it cannot be kept it is left where it is and the live write is refused rather than replace it. The shutdown `--report` write is unchanged. Refused (exit 2) without `--report` or `--report-json`. → [[posture-report]] |
+| `--report-history` | — | off | On exit, also keep this session's report as `report.<UTC session start>.md` (and `.json`), e.g. `report.20261109T101500Z.md`, beside the `--report` path (#190). Created `0600` with `O_EXCL`; a name already taken gets `_2`…`_99`, so no run can replace an earlier session's record. Written whether or not the plain `--report` write succeeded. **sloth does not prune these**: one small file per session per format; remove old ones yourself. Refused (exit 2) without `--report` or `--report-json`. |
 
 ### Stream — the read-only data socket
 
@@ -185,6 +186,31 @@ Threshold of the `--adsb` rule ([[alerts]] § ADS-B, `src/alerts/rules_adsb.c`; 
 | Knob | Default | Range | Meaning |
 |------|---------|-------|---------|
 | `adsb.emerg_hold_s` | 10 | 2..59 | `ADSB_EMERGENCY`: seconds an aircraft's emergency squawk (7500 / 7600 / 7700) or status must hold, measured on its own messages (the row's `last_mono_ms`), before LOW becomes WARN. No source read gives a figure for how long a decode error or a code dialled through in passing lasts; 10 s is a judgement - ten of readsb's one-second documents. Below 60 because the table retires an aircraft unheard for 60 s |
+
+#### Knob added 2026-11-11 (`EVIL_TWIN` late arrival, #188)
+
+| Knob | Default | Range | Meaning |
+|------|---------|-------|---------|
+| `twin.late_arrival_s` | 120 | 30..86400 | `EVIL_TWIN`: seconds the later-heard half of a same-SSID pair must be first heard after the earlier half before `+late-arrival` (+20 confidence, only on a pair with a locally administered half) counts, and the wait after the sensor was last moving (GNSS, 1 m/s or more) before any arrival counts. 120 is five worst passes of the default 11-channel hop list (22 s each); the floor keeps it above one such pass and above the 10 s in which one device's two radios are first heard. An AP that drops out and returns is not an arrival whatever this is set to ([[alerts]], `docs/wiki/alert-assessments/EVIL_TWIN.md`) |
+
+#### Knobs added 2026-11-11 (`KARMA_PROBE_FORGE`, #187 S2)
+
+| Knob | Default | Range | Meaning |
+|------|---------|-------|---------|
+| `karma.forge_ssids` | 2 | 2..8 | `KARMA_PROBE_FORGE`: distinct SSIDs one BSSID must have answered stations' directed probes for, without ever beaconing them, before the rule fires. 2 is the smallest count one BSS cannot produce by being itself (its own name, hidden or not, is never counted); the ceiling is the per-BSSID answer set, so a value the table cannot hold is refused. The basis (Dai Zovi & Macaulay 2005, airbase-ng `-P`) describes the mechanism, not a count, so the number is sloth's judgement ([[alerts]], `src/karma_detect.h`) |
+| `karma.forge_window_s` | 600 | 10..86400 | `KARMA_PROBE_FORGE`: seconds an answered SSID stays on its BSSID's forge row. Long enough to see two passing phones' preferred networks answered by one radio when unassociated phones probe a few times a minute; a judgement, not a cited value |
+
+#### Knobs added 2026-11-11 (`PMKID_HARVEST`, `HANDSHAKE_HARVEST`, #172)
+
+None of these numbers comes from a source: hcxdumptool's README and Steube's 2018 post describe the mechanism, not counts or timing (`research/tools/hcxdumptool.md`, `research/papers/steube-2018-pmkid.md`). Each is argued in `src/harvest_track.h`.
+
+| Knob | Default | Range | Meaning |
+|------|---------|-------|---------|
+| `harvest.window_s` | 900 | 600..86400 | Both rules: seconds a soliciting station's targets, and a BSSID's harvest victims, stay counted. Long enough to hold three targets reached one every five minutes, the slow harvest the flood rules miss; the floor stays above `harvest.reconnect_s`'s ceiling |
+| `harvest.min_bssids` | 3 | 2..16 | `PMKID_HARVEST`: distinct BSSIDs that answered one station's association request with an M1 the station left without an M2 (and, for CRIT, that carried a PMKID). The ceiling is the per-station target table |
+| `harvest.unanswered_pct` | 50 | 1..100 | `PMKID_HARVEST`: share of a station's M1-answering BSSIDs that must be unanswered. A roaming phone sits near 0, a harvester at 100 |
+| `harvest.deauth_min` | 2 | 1..1000 | `HANDSHAKE_HARVEST`: distinct deauth/disassoc frames claimed from the BSSID to a station (or broadcast) before its fresh M1/M2 counts. Under `DEAUTH_FLOOD`'s 5 on purpose; one is an AP doing its job |
+| `harvest.reconnect_s` | 30 | 1..600 | `HANDSHAKE_HARVEST`: seconds from the last such frame to the fresh M1/M2 pair |
 
 `--refresh-ms` is deliberately not a knob: it is UI cadence, not a detector or retention decision.
 
@@ -336,8 +362,8 @@ The three `--db-*` flags are aliases for `db.interval_secs`, `db.retain_days` an
 |------|-----|---------|--------|
 | `--inventory` | `FILE` | off | Load approved-inventory JSON (which BSSIDs are authorised for which SSID, #89). The only evil-twin trust input not from the air. All-or-nothing: a malformed file exits. → [[inventory]] |
 | `--site` | `TEXT` | off | Operator label for this sensor's location; part of the evil-twin dedup key. Overrides the inventory file's `site`. Config only — never derived from RF. |
-| `--my-ssid` | `SSID` | off | Designate your own network (repeatable, max 16). Label only; unlocks `MY_NET_RECON`. |
-| `--my-bssid` | `BSSID` | off | Designate your own AP (repeatable, max 16). Floods at it escalate WARN→CRIT; never named the impostor half of a twin. |
+| `--my-ssid` | `SSID` | off | Designate your own network (repeatable, max 16). Label only; unlocks `MY_NET_RECON`. Exported on the stream as the `ownership` record (JSONL 1.2.0), which slothweb uses to mark the network "yours". |
+| `--my-bssid` | `BSSID` | off | Designate your own AP (repeatable, max 16). Floods at it escalate WARN→CRIT; never named the impostor half of a twin. Exported on the `ownership` record like `--my-ssid`; the `--known-mac` roster travels there as a count only. |
 | `--known-mac` | `MAC` | off | Add a MAC to the known-device roster (repeatable, max 512). The host's **own** interface addresses need no flag: every MAC the `iface` records carry - Ethernet, the managed card, the monitor radio - is rostered automatically and exonerates the same way (#183). |
 | `--known-macs` | `FILE` | off | Load a roster (one MAC/line, `#` comments). With a roster **and** a `--my-ssid`/`--my-bssid`, an associated device not on the roster raises `UNKNOWN_DEVICE`. A bad line is echoed as at most 48 bytes with C0/DEL shown as `?` (#137). |
 
@@ -524,6 +550,50 @@ into its own store; a peer outside the tailnet, or any under
 (1..20000, default 50) is how far apart two sites may be for a GNSS
 event seen at both within 120 s to be called regional; a value outside
 the range exits `2`.
+Since 2026-11-11 `--web-agent-secret PATH` lets an agent on the same
+machine write through `slothweb-mcp`: slothweb writes a per-run secret
+to `PATH` (`0600`, replaced every start, removed at exit; a path
+holding anything but its own private file exits `1`), and a loopback
+POST carrying it may write triage, notes and links, recorded `via:
+agent` ([[slothweb-mcp]] section 4). `--web-agent-group NAME` (needs
+`--web-agent-secret`) writes it `0640` in group `NAME` instead, so
+`slothweb-mcp` can run as a member of `NAME` with no sudo rule;
+slothweb's own user must be a member too, and an unknown group or one
+it cannot give exits `1` ([[slothweb-mcp]] section 7).
+
+### slothweb-mcp
+
+`make web-mcp` builds `slothweb-mcp`, an MCP server (stdio,
+newline-delimited JSON-RPC) that is a client of slothweb's HTTP API
+on loopback ([[slothweb-mcp]]). Not in `all`, `web` or the install.
+
+Its flags, in prose because this page's tables are `sloth`'s own flags
+(a test holds every table row to `src/main.c`):
+
+- **`--url URL`**: slothweb's address, `http://` and a literal IPv4 or
+  `[IPv6]` address with an optional port; default
+  `http://127.0.0.1:8770`. No name is resolved. Not loopback: exit `2`
+  unless `--allow-remote`.
+- **`--allow-remote`**: read a slothweb on another host (in the clear:
+  slothweb has no TLS). Writes still fail: the agent secret is taken
+  from loopback peers only.
+- **`--from-loopback`**: connect from `127.0.0.1` (`::1` for a V6
+  address), for a slothweb bound to this host's own address (a
+  Tailscale `--web-bind`): slothweb then sees a loopback peer and takes
+  the agent secret. A loopback source reaches this host only, so a
+  non-loopback `--url` needs no `--allow-remote` with it.
+- **`--agent NAME`**: the name writes are recorded under, 1..32 bytes
+  of UTF-8 with no control characters (exit `2` otherwise). Without it
+  the write tools refuse.
+- **`--secret-file PATH`**: the file `slothweb --web-agent-secret PATH`
+  wrote; read at each write; must be `0600` and the running user's own,
+  or `0640` in a group the running user is in (`slothweb
+  --web-agent-group`). Without it the write tools refuse; a file the
+  user may not open is `secret_no_access`, "check group membership".
+- **`--read-only`**: no write tools: not listed, not callable.
+- **`--help`**, **`-h`**: usage, on stderr.
+
+An unknown or incomplete argument exits `2`.
 Since 2026-11-11 (#192 I2, I3) slothweb takes `--my-ssid SSID` and
 `--my-bssid MAC` too (repeatable, at most 16 of each, as sloth), the same values as
 sloth's flags of those names, which `sloth.db` and the stream do not

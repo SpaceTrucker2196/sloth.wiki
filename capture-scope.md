@@ -19,7 +19,7 @@ row's a `text_m` line).
 `src/device_risk.c`, `include/sloth.h` (`DEV_SRC_*`, `CAM_SIG_*`),
 `include/sloth_alerts.def`, owner request 2026-10-26.
 
-**Last updated**: 2026-11-06 (the Radar tab under Local: satellites only, said in its header). 2026-11-03 (the four GNSS alerts in every scope, as their records are). 2026-11-01 (the BLE view: Monitor's and Hybrid's,
+**Last updated**: 2026-11-11 (the Probes view: Monitor's, empty under Local). 2026-11-11 (an SSID's detail: Monitor's, out of scope under Local). 2026-11-06 (the Radar tab under Local: satellites only, said in its header). 2026-11-03 (the four GNSS alerts in every scope, as their records are). 2026-11-01 (the BLE view: Monitor's and Hybrid's,
 `out_of_scope` under Local), 2026-10-27 (the verify pass: top hosts, `THREAT_IP`,
 `BEACONING` and `host.*` from the `/proc` socket table stay Local on a
 radio, `/api/metrics` counts a scope's own keys, Records and Health drop
@@ -143,14 +143,27 @@ associations; its signal is `wifi_stas`'s. In both:
   bits in `devices.sources` (the latest tick only: sloth's upsert
   replaces them), so a device first seen by ARP and now only by probes
   stays in Local;
-- **risk** is sloth's weights (`src/device_risk.c`: 1, 1, 1, 1, 3, 3;
-  CRIT at 5, HIGH at 3, MED at 1; `web_scope_risk_w[]`, which the
-  scoped SQL sums, is held to the source by a test) over the signals
-  the scope can see: RANDOM_MAC and UNKNOWN_VENDOR in both,
-  NO_HOSTNAME, CLEARTEXT_CRED and ALERT_TAGGED Local's, PROBE_ONLY
-  Monitor's, recomputed there from the radio's sources alone (a probe
-  and no beacon): sloth clears the stored bit for a device in the
-  managed card's station dump, which is Local's;
+- **risk** is sloth's score (#191, `web_scope_risk_level()`) over the
+  signals the scope can see. The four anonymity bits (RANDOM_MAC,
+  UNKNOWN_VENDOR, NO_HOSTNAME, PROBE_ONLY) are one family worth one
+  point in total however many are set, and nothing on a SELF device
+  (bit 64: one of the sensor host's own interfaces, or one on the
+  operator's roster); CLEARTEXT_CRED and ALERT_TAGGED are three each;
+  CRIT at 5, HIGH at 3, MED at 1. So anonymity alone is MED at most,
+  one evidence bit HIGH, both CRIT. RANDOM_MAC and UNKNOWN_VENDOR are
+  in both scopes, NO_HOSTNAME, CLEARTEXT_CRED and ALERT_TAGGED Local's,
+  PROBE_ONLY Monitor's, recomputed there from the radio's sources
+  alone (a probe and no beacon; not on a SELF device): sloth clears the
+  stored bit for a device in the managed card's station dump, which is
+  Local's. SELF is in every scope. **Hybrid scores the level the same
+  way and `devices.risk_level` is never read** (the column is off the
+  allow-list): a row sloth does not see again keeps the level its
+  formula of the day stored, and the reference host held 29,316 rows
+  stored HIGH for three anonymity bits that summed to 3. The SQL is the
+  C function tabulated over the 128 signal values, a string of level
+  digits the signals index (`web_query.c` `risk_case()`), so the two
+  cannot differ and the risk sort costs one lookup a row; no index ever
+  covered the stored level, so that sort read every row before too;
 - **the camera identity**, and the camera bit in `sources` (and so
   `src:camera`), are shown where the scope has a camera signal of its
   own; a not-camera verdict (from the IP vetoes) under Local only;
@@ -175,8 +188,10 @@ Local, `pass:latest` is the latest pass's devices of the scope.
 | Devices, drawer, Lookup | as above; Lookup of an IP says Monitor holds no addresses | as above |
 | Anomalies | A2, A1 on Monitor metrics, A3/A4 where the MAC has Monitor presence, A10 | A5-A9, A1 on Local metrics, A3/A4 with Local presence, A10 |
 | WiFi | the radio's channels, deauths, probe clients and APs | the managed card's own scan (`wifi_aps`) and link (`wifi_stas`), from `/api/wifi/local`; the radio's panels not drawn, saying why |
+| An SSID's detail | its access points, associations, askers, presence, findings and alerts (`/api/wifi/ssid`): all the monitor radio's | nothing: the route answers `out_of_scope` and the drawer says why |
 | Flows | empty, saying why | all of it |
 | BLE | the Bluetooth receivers' advertisers and findings (`/api/ble`, `/api/ble/alerts`, `/api/ble/{addr}`; `--bt-monitor`, `--bt-capture`: passive radio), `/api/live`'s `ble` member | empty, saying why; the routes answer `out_of_scope`, `/api/live`'s `ble` is `null` |
+| Probes | the stations heard probing, the networks asked for, the shared-network ranking and groups (`/api/probes/*`): the monitor radio's | empty, saying why; the four routes answer `out_of_scope` |
 | History | the scope's devices by its own first seen, its alerts; no flows | the same, with flows |
 | Alerts, an alert's page | the scope's types (a direct link still opens and says when its type is not in the scope) | the same |
 | Health | sloth's own state, every scope | the same |

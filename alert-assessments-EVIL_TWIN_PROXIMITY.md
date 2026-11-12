@@ -8,6 +8,26 @@ No confidence, no evidence IDs, no `match_ip` - a plain `fire()` (:1717-1718). S
 
 The radiotap antenna-signal field is "RF signal power at the antenna ... in decibels difference from 1mW" [6]; the radiotap header is "a mechanism to supply additional information about frames, from the driver to userspace applications such as libpcap" [6], i.e. it is written by the capturing driver on sloth's side. That is the crux of the rule's weakness: the number describes the path between the transmitter and sloth's own antenna, not anything the transmitter did.
 
+### Gated on a twin candidate (#189, 2026-11-11)
+
+This subsection supersedes the description above wherever the two differ; the line anchors above predate it and were not re-pinned (only `rule_file` was).
+
+Field data behind it (issue #189, one sensor, 2026-11-04 to 2026-11-10): 300 distinct BSSIDs fired, 254 of them with no same-SSID twin candidate at any point. Typical lone rows were printers, cameras and vehicle hotspots swinging between -100 and -80 dBm at a mobile sensor.
+
+The swing test is unchanged. Three conditions were added, all in `rule_evil_twin_proximity()` and the helpers above it in `src/alerts/rules_twin.c`:
+
+| condition | detail | constant |
+|---|---|---|
+| twin candidate | another beacon-table entry with the same SSID forms a pair `rule_evil_twin` would report: a weak/strong split, or the same non-OPEN security with positive evidence from `twin_evidence_score()`. Either half of the pair qualifies. One device's radios on two bands are not a pair (#188), so they are not a candidate here | `twin_pair_is_candidate()` |
+| noise floor | `rssi_min_60s` must be above -92 dBm. Thermal noise in 20 MHz is -101 dBm and a typical receiver adds 6-7 dB, so its floor is about -95 dBm; at -92 or below, which beacons decode is decided by fading and the minimum is the weakest one that got through, not a level the AP sat at | `TWIN_PROX_FLOOR_DBM` -92 |
+| sensor not moving | no positioned GNSS fix in the last 60 s (the RSSI window, `RSSI_WIN_SECS`) reports a speed of 1.0 m/s or more. Read from the per-poll fix history `s->gnss_hist`. With no GNSS source, no speed in the fix, or no fix inside the window, nothing is suppressed | `TWIN_PROX_MOVING_MPS` 1.0 |
+
+1.0 m/s is twice the 0.5 m/s below which `src/gps.c`'s speed band calls a receiver stationary, and under walking pace. The whole rule is skipped while the sensor moves, so a real twin's swing is not reported during a drive either; the `EVIL_TWIN` row for the pair is unaffected.
+
+What it does not do: prefer the accused half (the issue's suggestion; an unattributed pair has none, so either half is reported), require a monotone climb rather than a min/max spread, or carry the swing onto the twin row as context when it is withheld. The stale-swing behaviour described above (an AP that stops beaconing keeps its last min/max until it is evicted) is unchanged.
+
+Tests: `tests/test_alerts.c`, the "Evil-twin Phase 3" block; each absence test names the mutation that turned it red.
+
 ## The attack
 
 This rule has no attack of its own. It is phase 3 of sloth's evil-twin pipeline (`rules_twin.c:1689-1697`), a corroborating signal for `EVIL_TWIN` (T1557.004 [4]). The idea: a rogue AP being switched on nearby, carried toward the victim, or ramping transmit power will show a large received-signal swing over a short window, where a fixed legitimate AP sits at a roughly stable level. A WiFi Pineapple or ESP32 in a bag that someone walks across a room is the mental model [5][7]. Combined with a same-SSID twin candidate and a deauth flood, a rising signal is consistent with "the attacker just moved into range and is trying to be the strongest radio under this name" - the stronger-signal coercion ATT&CK describes for evil twins [4].
@@ -33,7 +53,7 @@ Tell them apart by correlation: a proximity swing with no same-SSID twin candida
 
 Severity (WARN) is correct and the rule is honest about being noisy; it should never be the sole basis for action. Prevalence as an attack is not meaningful - it is a hint, and the thing it hints at (an evil twin) is common and serious [4][5][10]. The evidence is not sufficient to act on by itself; the rule is designed as a corroborator.
 
-The reference-host figures confirm the noise: 70.6e6 fires on 458 keys is ordinary RF churn being counted per tick, not 458 rogues approaching. A responder should ignore a lone proximity alert and only weight it when it lands on a BSSID that already carries an `EVIL_TWIN` row for the same SSID; then the rising signal adds "and it is getting closer / louder" to that finding. Operationally: raise `twin.proximity_dbm` in a reflective or high-traffic environment, and on the alert page show the swing and timestamps rather than the tick count. The best improvement would be to gate emission on an existing twin candidate for the SSID, so the alert cannot fire for RF churn with no twin to corroborate.
+The reference-host figures confirm the noise: 70.6e6 fires on 458 keys is ordinary RF churn being counted per tick, not 458 rogues approaching. A responder should ignore a lone proximity alert and only weight it when it lands on a BSSID that already carries an `EVIL_TWIN` row for the same SSID; then the rising signal adds "and it is getting closer / louder" to that finding. Operationally: raise `twin.proximity_dbm` in a reflective or high-traffic environment, and on the alert page show the swing and timestamps rather than the tick count. The best improvement was to gate emission on an existing twin candidate for the SSID, so the alert cannot fire for RF churn with no twin to corroborate; #189 did that (see "Gated on a twin candidate" above).
 
 ## Bibliography
 

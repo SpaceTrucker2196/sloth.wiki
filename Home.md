@@ -44,7 +44,7 @@ the Wi-Fi it watches:
 
 ## Engines
 
-- [[alerts]] — alert engine internals and the <!-- count:rules -->95<!-- /count --> rules.
+- [[alerts]] — alert engine internals and the <!-- count:rules -->100<!-- /count --> rules.
 - [[alert-remediation]] — how to investigate and fix every alert type, each step grounded in the research corpus; shown on slothweb's alert detail page.
 - [Alert assessments](alert-assessments) — one cited research assessment per alert type (the types not yet assessed are listed on that page): what the rule checks (file:line), how its count accumulates, the evidence that proves or refutes a firing, benign causes, severity and false-positive judgements, a noise verdict against reference-host firing data, and a bibliography; the material for the alert detail page.
 - [[beacon-detection]] — periodicity detector for C2 / implants.
@@ -159,6 +159,11 @@ the Wi-Fi it watches:
   the five-minute README (`web/README.md`) with its troubleshooting
   table and security section; alert triage, the FRRS emitter record
   and the TACDB tab, its spec [`docs/web-frrs-spec.md`](https://github.com/SpaceTrucker2196/sloth/blob/main/docs/web-frrs-spec.md).
+- [[slothweb-mcp]] — the MCP server an agent on the sensor's own
+  machine uses to read slothweb and to write triage, notes and links:
+  its 27 tools and the route each maps to, the per-run agent secret
+  behind `via: agent`, the untrusted-data rules, and how to register
+  it (an OpenClaw example).
 - [[fleet]] — the owner's own sensors sharing over the tailnet (#192,
   ADR 0008): slothweb's `/api/fleet/export`, the `--peer` pull into
   slothweb.db v8 (`peer_sites`, `peer_sightings`), what never travels,

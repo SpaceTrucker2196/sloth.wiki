@@ -2,7 +2,8 @@
 # Posture report export
 
 **Skill**: post-hoc summary of everything sloth observed during a
-session. Not a live view — one file at shutdown.
+session. One signed-off file at shutdown; optionally a live file while
+running and one record per session (#190).
 
 ## Flags
 
@@ -10,6 +11,19 @@ session. Not a live view — one file at shutdown.
 - `--report-json FILE.json` — JSON, for SIEM diff / CI compare.
 
 Both can be set at the same time.
+
+- `--report-interval SECS` — also write the report every SECS seconds
+  (0..86400, default 0 = off) to `report.live.md` / `report.live.json`
+  beside the report path. The live file is the same rollup, marked as
+  still running, written to a temporary sibling and renamed into place.
+- `--report-history` — on exit, also keep this session's report as
+  `report.<UTC session start>.md` (and `.json`), created 0600 and never
+  over an existing name, so a restart does not replace an earlier
+  session's record. sloth does not prune these.
+
+A session that is killed never signs off, so its live file is its only
+record. A later session sets it aside as `report.<UTC mtime>.unclean.md`
+before reusing the live name.
 
 The report names credential exposures and high-risk devices, so it is
 written **0600** whatever the umask (#87). An existing file at the path
@@ -32,7 +46,15 @@ announced as written.
   The Markdown report includes a reminder note to the reader.
 - High-risk devices — the `[g]` Devices view is dedup'd to just the
   rows in `HIGH` and `CRIT` buckets, with the risk signal bitmask
-  next to each.
+  next to each. Since #191 a device reaches `HIGH` only on evidence
+  (a cleartext credential, bit 16, or an active alert naming its IP,
+  bit 32) and `CRIT` only on both: the four anonymity bits (1, 2, 4,
+  8 — randomised MAC, unknown vendor, no hostname, probe-only) are one
+  point between them and stop at `MED`, so a passing phone is no
+  longer listed. Bit 64 (`SELF`) marks one of the sensor's own
+  interfaces or a rostered device; it carries no points, so such a
+  device appears here only when it has evidence against it. The
+  table is in `docs/views/devices.md`, "Risk bucket".
 
 ## Cadence
 

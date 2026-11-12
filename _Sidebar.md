@@ -79,6 +79,7 @@
 - [[jsonl-schema]]
 - [[data-socket-exposure]]
 - [[slothweb]]
+- [[slothweb-mcp]]
 - [[fleet]]
 - [[capture-scope]]
 - [[deployment]]
