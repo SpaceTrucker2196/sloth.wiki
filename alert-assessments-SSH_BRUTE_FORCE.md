@@ -1,3 +1,23 @@
+## Resolved 2026-11-13 (#202)
+
+Everything below this note describes the rule as it stood on
+2026-11-03 and is kept as the record of the defect this assessment
+found and its field impact (64,873,479 fires on 4 keys). As of #202
+the rule reads a per-flow sliding window (`e->win`,
+`flood_window_count()`, `src/alerts/rules_wired.c`) rather than
+`banner_count`'s lifetime total: `ssh.brute_force` (still default
+**10**) is now a count *inside* `ssh.brute_window_s` (new, default
+**60 s**), and the window's own ring caps both the count and the
+knob's range at **32** (`FLOOD_WIN_CAP`, down from the old 1000,
+which a windowed count could never reach anyway). `banner_count`
+itself is unchanged and still exported for operator context; no rule
+reads it any more. A pair that goes quiet now resolves the incident
+within the window plus the engine's normal 300 s resolve floor,
+instead of re-firing on every tick until eviction or a restart. See
+[[ssh-snoop]].
+
+---
+
 ## What the rule checks
 
 Input: `s->ssh_flows`, the SSH flow table of `MAX_SSH_FLOWS` = 64 rows keyed by **(client IP, server IP)** (`include/sloth.h:349-373`; `src/ssh_snoop.c:16-22`). `ssh_snoop_observe()` takes any TCP payload with 22 on either side (`:62`; dispatched from `src/capture/capture.c:749-754`) and tests whether it starts with the literal `SSH-` and has a second `-` within the first 12 bytes (`:32-40`) - the RFC 4253 §4.2 identification string `SSH-protoversion-softwareversion SP comments CR LF`, which "both sides MUST send" once the connection is established, and after which "Key exchange will begin immediately" [3]. Only the **server's** string is counted: a payload from source port 22 increments `banner_count` on the (client = dst, server = src) row and overwrites `server_banner`; the client's string is seen and discarded, because counting both would double every connection (`:65-82`, `:95-96`). Each TCP connection produces exactly one server banner, so `banner_count` is the number of connections that reached the SSH handshake. Nothing after the banner is visible - authentication happens inside the encrypted transport - so the count includes connections that authenticated successfully just as it includes ones that failed (`docs/wiki/ssh-snoop.md:111-116`). The observer keeps no per-connection state, so a retransmitted banner segment counts again. SSH on a port other than 22 is not observed (`:62`). The counter is a lifetime total for the row; nothing decays it.

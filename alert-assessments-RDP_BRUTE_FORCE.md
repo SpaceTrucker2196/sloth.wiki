@@ -1,3 +1,20 @@
+## Resolved 2026-11-13 (#202)
+
+Everything below this note describes the rule as it stood on
+2026-11-03 and is kept as the record of this assessment's finding
+("the fix is the window" — see the last line of "Sufficient to act
+on alone?" below). As of #202 the rule reads a per-flow sliding
+window (`e->win`, `flood_window_count()`,
+`src/alerts/rules_wired.c`) rather than `connect_req_count`'s
+lifetime total: `rdp.brute_force` (still default **10**) is now a
+count *inside* `rdp.brute_window_s` (new, default **60 s**), and the
+window's own ring caps both the count and the knob's range at **32**
+(`FLOOD_WIN_CAP`). `connect_req_count` itself is unchanged and still
+exported for operator context; no rule reads it any more. The same
+fix landed for `SSH_BRUTE_FORCE` in the same change — see
+[[rdp-snoop]] and the SSH_BRUTE_FORCE assessment's own resolved note.
+
+---
 ## What the rule checks
 
 Input: `s->rdp_flows`, the RDP flow table of `MAX_RDP_FLOWS` = 64 rows keyed by **(client IP, server IP)** (`include/sloth.h:375-404`; `src/rdp_snoop.c:16-22`). `rdp_snoop_observe()` takes any TCP payload with 3389 on either side (`:103`; dispatched from `src/capture/capture.c:722-727`) and requires a TPKT envelope (version 0x03, reserved 0x00, length at least 11 and within the segment, `:105-108`) wrapping an X.224 TPDU whose code nibble is `0xE0` Connection Request with DST-REF `0x0000` (`:110-118`) - the Client X.224 Connection Request PDU that MS-RDPBCGR §2.2.1.1 defines as "sent from client to server during the Connection Initiation phase of the RDP Connection Sequence", a 4-byte `tpktHeader` and a 7-byte `x224Crq` followed by an optional cookie and an optional `rdpNegReq` [3]. Only the client-to-server direction can match, because a Connection Confirm has code `0xD0` and is rejected by the CR check (`:126-139`). From the user data it pulls the cookie - "Cookie: mstshash=IDENTIFIER" terminated by `0x0D0A` [3] - into `last_cookie` (`:53-78`, `:162-163`), and the `requestedProtocols` of the 8-byte RDP Negotiation Request (type 0x01, length 0x0008 [4]) OR-ed into `proto_mask` after masking to the low nibble (`:80-97`, `:164`). Each qualifying PDU increments `connect_req_count` (`:161`). One Connection Request begins each RDP connection; authentication (CredSSP, TLS) happens afterwards and is opaque, so the count includes connections that logged in successfully (`docs/wiki/rdp-snoop.md:20-22`, `:114-117`). The observer keeps no per-connection state, so a retransmitted CR segment counts again. RDP on a port other than 3389 is not observed (`:103`). The counter is a lifetime total for the row; nothing decays it.
