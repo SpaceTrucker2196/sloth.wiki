@@ -41,6 +41,7 @@
 - [[antenna-fixture-rev-n]]
 - [[gnss]]
 - [[adsb]]
+- [[sdr-sweep]]
 - [[aprs]]
 - [[location]]
 - [[ubertooth]]
