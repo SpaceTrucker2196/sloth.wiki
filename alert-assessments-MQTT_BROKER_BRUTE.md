@@ -1,3 +1,26 @@
+## Resolved 2026-11-13 (#203)
+
+Everything below this note describes the rule as it stood on
+2026-11-03 and is kept as the record of what this assessment found
+(the connect-count path's lifetime total "has the same flaw as SSH
+and RDP"). As of #203 both paths read a per-flow sliding window
+instead of a lifetime total: `brute_connects` (CONNECTs) and
+`brute_fails` (refused CONNACKs), each from its own private
+`flood_window_t` ring in `src/mqtt_snoop.c`, recomputed with
+`flood_window_count()` on every `mqtt_snoop_snapshot()`. Two rings,
+not one, so the either-path trip is unchanged and a burst on one path
+never counts toward the other. `mqtt.brute_connects` (default
+**10**) and `mqtt.brute_fails` (default **5**) are now counts
+*inside* `mqtt.brute_window_s` (new, default **60 s**); both ranges
+drop from 1000 to **32** (`FLOOD_WIN_CAP`). `connect_count` /
+`connack_fail_count` are unchanged and still exported for operator
+context; no rule reads them. A reconnecting device now has to
+reconnect ten times inside a minute, not ten times ever, and a pair
+that goes quiet resolves within the window plus the 300 s resolve
+floor. The v3.1.1-only CONNACK decode noted below is unchanged. See
+[[mqtt-snoop]].
+
+---
 ## What the rule checks
 
 Input: `s->mqtt_flows`, the MQTT flow table of `MAX_MQTT_FLOWS` = 32 rows keyed by **(client IP, broker IP)**, with the client taken as whichever side is not on port 1883 (`include/sloth.h:443-475`; `src/mqtt_snoop.c:16-22`, `:188-195`). `mqtt_snoop_observe()` takes any TCP payload with 1883 on either side (`:167`; dispatched from `src/capture/capture.c:733-738`), reads the fixed-header type nibble and the 1-4 byte Remaining Length varint (`:169-182`), and handles CONNECT, CONNACK, SUBSCRIBE and PUBLISH (`:171-172`). For a CONNECT it walks the variable header and payload to pull the protocol level and, if the Username Flag is set, the username, copied only if every byte is printable ASCII (`:78-161`, `:203-204`, `:231-237`). For a CONNACK it reads byte 1 of the body as the return/reason code and tests it with `connack_is_failure()`: for protocol level <= 4 (v3.1.1 and earlier) the failures are codes 1..5; for v5 anything >= 0x80 (`:36-44`, `:205-216`, `:238-240`). Crucially the CONNACK handler has no stored protocol level to consult and hardcodes `pl = 4` (`:211-214`), so every CONNACK is scored by v3.1.1 rules; on a v5 flow a reason code in 1..5 would be misread as a failure and a code >= 0x80 correctly caught, but the two schemes are conflated. CONNECT increments `connect_count`; a failing CONNACK increments `connack_fail_count` (`:231-240`). Both are lifetime totals; nothing decays them, and a retransmitted segment is counted again. MQTT on 8883 (TLS) or over WebSockets is not seen here (`docs/wiki/mqtt-snoop.md:129-132`).

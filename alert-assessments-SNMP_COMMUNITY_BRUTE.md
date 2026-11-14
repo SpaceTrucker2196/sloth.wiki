@@ -1,3 +1,28 @@
+## Resolved 2026-11-13 (#203)
+
+Everything below this note describes the rule as it stood on
+2026-11-03 and is kept as the record of what this assessment found.
+As of #203 (the sibling of #202's SSH/RDP fix) the rule reads
+`brute_count`, the new communities first seen on the pair inside a
+per-flow sliding window (a private `flood_window_t` ring in
+`src/snmp_snoop.c`, `flood_window_count()` on every
+`snmp_snoop_snapshot()`), rather than `community_count`'s lifetime
+total: `snmp.community_brute` (still default **5**) is now a count
+*inside* `snmp.brute_window_s` (new, default **60 s**), and the
+knob's range drops from 1000 to **32** (`FLOOD_WIN_CAP`). The
+saturation trap above is gone: the stored set still caps at 8, but a
+string it does not hold is still noted as a guess (once per change of
+community, so a walk on one string counts once), so 9..32 can fire and
+a scanner's second sweep after the set filled is still seen.
+`community_count` is unchanged and
+still exported for operator context; no rule reads it. A pair whose
+sweep stops now resolves the incident within the window plus the
+engine's 300 s resolve floor, instead of re-firing every tick until
+eviction or a restart. A known community is never "new" again, so a
+scanner that later retries only strings it already tried does not
+re-fire. See [[snmp-snoop]].
+
+---
 ## What the rule checks
 
 Input: `s->snmp_flows`, the SNMP flow table of `MAX_SNMP_FLOWS` = 48 rows keyed by **(querier IP, agent IP)** with the direction normalised so that a response from port 161 or 162 is attributed back to the requester (`include/sloth.h:406-441`; `src/snmp_snoop.c:157-166`). `snmp_snoop_observe()` takes any UDP payload with 161 or 162 on either side, over IPv4 or IPv6 (`:95-96`; dispatched from `src/capture/capture.c:882-885`; both IP versions since #132, `docs/wiki/snmp-snoop.md:25-28`), and parses the BER envelope: outer SEQUENCE, version INTEGER, then for versions 0 and 1 (v1, v2c) the community OCTET STRING and the PDU tag, which must be `0xA0..0xA8` (`:98-155`) - the RFC 1157 `Message ::= SEQUENCE { version, community OCTET STRING, data }` shape, with the PDUs `GetRequest-PDU ::= [0]`, `GetNextRequest-PDU ::= [1]`, `GetResponse-PDU ::= [2]`, `SetRequest-PDU ::= [3]`, `Trap-PDU ::= [4]` [3]. The community is copied only if every byte is printable ASCII, otherwise dropped (`:141-148`). Version 3 messages record the version and nothing else - no community exists in the v3 envelope (`:122-130`). `record_community()` sets `last_community` and appends the string to the row's `communities[]` set if it is not already present and the set has fewer than `MAX_SNMP_COMMUNITIES` = 8 entries, incrementing `community_count` (`:79-89`). So `community_count` is the number of **distinct** strings seen on the pair, saturating at 8; it never decreases. The PDU type is tallied into `get_count`, `getnext_count`, `getbulk_count`, `set_count`, `response_count` and `trap_count` (`:182-192`).
