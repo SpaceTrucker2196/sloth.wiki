@@ -43,6 +43,7 @@
 - [[adsb]]
 - [[sdr-sweep]]
 - [[aprs]]
+- [[rtl433]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
