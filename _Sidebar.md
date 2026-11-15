@@ -15,6 +15,7 @@
 - [[sloth]]
 - [[architecture]]
 - [[architecture-split]]
+- [[architecture-rf-split]]
 - [[pack-schema]]
 - [[threat-model]]
 - [[views-catalog]]
