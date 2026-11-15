@@ -45,6 +45,7 @@
 - [[sdr-sweep]]
 - [[aprs]]
 - [[rtl433]]
+- [[victron]]
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
