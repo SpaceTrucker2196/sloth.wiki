@@ -16,6 +16,7 @@
 - [[architecture]]
 - [[architecture-split]]
 - [[architecture-rf-split]]
+- [[contract]]
 - [[pack-schema]]
 - [[threat-model]]
 - [[views-catalog]]
