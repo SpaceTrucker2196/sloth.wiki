@@ -39,6 +39,7 @@
 - [[wifi-sigint-guide]]
 - [[non-ip-sensors]]
 - [[ble]]
+- [[direction-finding]]
 - [[rf-distance]]
 - [[antenna-fixture-rev-n]]
 - [[gnss]]
