@@ -88,6 +88,7 @@
 - [[slothweb]]
 - [[slothweb-mcp]]
 - [[fleet]]
+- [[post-protocol]]
 - [[capture-scope]]
 - [[deployment]]
 - [[sqlite-schema]]
