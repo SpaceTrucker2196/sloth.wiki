@@ -2,7 +2,9 @@
 
 Inputs: the beacon table `s->beacon_aps[]`, filled only from Beacon frames (management subtype 8, `src/beacon_snoop.c:808`; probe responses never enter it), the BTM steer table `s->btm_steers[]`, the deauth victim table, the attacker-OUI tables in `src/wifi_oui_attacker.c`, and the approved inventory when `--inventory` is loaded. Hidden SSIDs are skipped (`rules_twin.c:1337`).
 
-**Branch 1 - weak/strong clone (`rules_twin.c:1342-1427`).** For each AP whose `enc` is `OPEN`/`WEP` (`enc_is_weak`, :1326), find a same-SSID BSSID whose `enc` is `WPA`/`WPA2`/`WPA3` (`enc_is_strong`, :1329). One fire per weak BSSID (`break`, :1426). Confidence `clamp(TWIN_W_WEAK_CLONE 85 + positive - context)` (:1387; weights `alerts.h:139-150`). CRIT, verdict `suspected impersonation`; demoted to WARN `inventory-approved pair, weak/strong split` when both halves are approved (:1401-1405). Key `alert_pair_key("twin",...)` (:1377) → `twin:<bssid_lo>:<bssid_hi>:<site>:<enc_lo>/<enc_hi>` (:200-218, :223-227); `site` is from `--site`/the inventory file, never RF.
+**Branch 1 - weak/strong clone (`rules_twin.c:1753-1888`).** For each AP whose `enc` is `OPEN`/`WEP` (`enc_is_weak`, :1734), find a same-SSID BSSID whose `enc` is `WPA`/`WPA2`/`WPA3` (`enc_is_strong`, :1737). One fire per weak BSSID (`break`, :1886). Confidence `clamp(TWIN_W_WEAK_CLONE 85 + positive - context)` (:1797; weights `alerts.h:308-343`). CRIT, verdict `suspected impersonation`; demoted to WARN `inventory-approved pair, weak/strong split` when both halves are approved (:1810-1815). Key `alert_pair_key("twin",...)` (:1787) → `twin:<bssid_lo>:<bssid_hi>:<site>:<enc_lo>/<enc_hi>` (:483-500, :506-510); `site` is from `--site`/the inventory file, never RF.
+
+Since #232 (2026-11-20) this branch has three demotions of its own (:1847-1864), which it had none of - it starts at 85 and, unlike branch 2, does not gate on `twin_evidence_score()`'s return value, so a pair the scorer had already declined still went CRIT at 85 %. A field sensor raised three such rows in a day for two dual-band car hotspots and nothing else. In precedence order: both halves inventory-approved (above, unchanged); `ev.sibling` (`twin_pair_is_sibling`, :166) - one box on two bands, `dual-band sibling, weak/strong split`; the weak half's IEs malformed (`fuzz_truncated_rsn` or `fuzz_ie_overruns` nonzero for that BSSID, `twin_weak_enc_unread`, :253), `weak side's IEs malformed, enc unread`; the weak half heard on fewer than `twin.crit_min_beacons` beacons (`twin_ap_few_beacons`, :219), `single weak beacon, enc unconfirmed`. Each takes `TWIN_C_WEAK_UNPROVEN` (65) off the confidence, putting a bare weak/strong pair at the 20 % mute line; none suppresses the row, on the inventory-approved precedent. A `hard` signal exempts the last two - and is unreachable on a sibling pair except as an inventory mismatch, since the sibling return in `twin_evidence_score()` clears `attacker_oui` and `steered` and never sets `hard`. The third demotion means what it says only because `enc` is upgrade-only in the beacon table since the same issue (`beacon_record_ev()`, `src/beacon_snoop.c:1372`; rank table `beacon_enc_rank()`, :994): a half that still reads weak was weak on every beacon the table has. Before that, `enc` was written at slot creation and never again, so one far beacon with the Privacy bit set and no RSN IE that parsed - which is exactly what `beacon_parse_ies()` labels `WEP` - fixed the label for the entry's life.
 
 **Branch 2 - same-security pair with positive evidence (`rules_twin.c:1461-1575`).** Skips `OPEN`/empty `enc` (:1461). For a same-SSID, same-`enc`, different-BSSID sibling, `twin_evidence_score()` (:235-300; called :1469) must return non-zero, which happens only when at least one positive signal is present and the pair is not both-approved:
 
@@ -161,3 +163,26 @@ Re-read `rules_twin.c:52-62, 92-105, 200-227, 235-300, 341-344, 1326-1427, 1461-
 Sources re-opened: [5] T1557.004 (Created 17 September 2024; all five quoted phrases verbatim), [6] CVE record datePublished 2024-05-17T20:28Z (NVD body still empty to a plain fetch), [7] wifiphisher ("creates a fake wireless network that looks similar to a legitimate network"; "keeps forging 'Deauthenticate' or 'Disassociate' packets"), [8] PineAP ("will answer for *all* SSIDs which are permitted by the filter configuration!" - under 'Impersonate All Networks'), [9] Marauder ("Beacon Spam AP spams beacon frames that copy a known access point scanned by `scanap`"), [10] BleepingComputer 2024-07-01 (Perth/Melbourne/Adelaide, domestic flights, "log in using their email or social media accounts", "reports from airline employees in April 2024"), [11] ACSAC 2014 PDF (§4.1 Continuous Jamming, §4.2 Selective Jamming, §5 Channel-Based MitM in the outline; body text not extractable), [12] IEEE 802.11-2020 (approved 2020-12-03, published 2021-02-26, superseded by 802.11-2024). All support the sentences they back. Repo paths re-checked: `research/mitre/T1557.md:5,20`, `research/cve/2023-52424.md:5,30,40`, `docs/wiki/alert-remediation.md:439`, `docs/wiki/pcap-export.md:155` as cited; `research/mitre/T1557-004.md` still does not name EVIL_TWIN.
 
 Review pass (2026-11-01). (1) `count_semantics` said one fire per tick per candidate pair; branches 1 and 2 `break` after the first qualifying sibling for each `a` (rules_twin.c:1426, :1574), so it is per `a`, and a second pair for the same `a` can go un-asserted and resolve after 300 s - corrected. (2) Prevalence: "common enough that ATT&CK split it" claimed a cause the T1557.004 page does not state (it gives only the creation date, 2024-09-17) - causal clause dropped. "until airline staff noticed" overstated [10]; BleepingComputer says the AFP began investigating after airline employees reported it - reworded. [10] retitled to the cited article's headline, "Australian charged for 'Evil Twin' WiFi attack on plane". (3) Per-pair duration labelled an upper bound.
+
+Converge pass (#232, 2026-11-20). Not a research pass — no source was
+re-opened and the bibliography is unchanged. What changed and what is
+now known to be stale:
+
+- **The weak/strong branch gained three demotions** and the beacon
+  table's `enc` became upgrade-only; "Branch 1" above and
+  `false_positive_risk` carry the detail, and the field evidence is
+  three CRIT rows at 85 % in one day on the Beta-Site sensor, 0 hard
+  signals, both pairs dual-band car hotspots. The branch's
+  `false_positive_risk` was "medium" and should have read high for this
+  shape from #188 onward: #188's own sibling test was in the file the
+  whole time and this branch simply never read it.
+- **The inline anchors in the body below "Branch 1" are from the
+  2026-10-27 research pass and are stale by roughly 380 lines**, because
+  #188 and #227 grew the file above them. Only the `rule_file` field
+  and the Branch 1 paragraph were repointed here; the rest were left
+  rather than renumbered by arithmetic, which would read as verified
+  when it is not. A reader should treat any `:NNNN` outside those two
+  as a hint and grep for the symbol named beside it. The next research
+  pass on this page should reline the whole body.
+- `TWIN_C_WEAK_UNPROVEN` (65) is new in `alerts.h`; the weight block
+  cited as `alerts.h:139-150` by the second pass is now `:308-343`.
