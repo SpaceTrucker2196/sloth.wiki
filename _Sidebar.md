@@ -29,6 +29,7 @@
 - [[beacon-detection]]
 - [[threat-intel]]
 - [[retention]]
+- [[collection-cycle]]
 - [[inventory]]
 - [[ja3-fingerprinting]]
 - [[camera-detection]]
