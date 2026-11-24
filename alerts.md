@@ -5,7 +5,7 @@
 
 **Sources**: `docs/views/alerts.md`, `docs/views/dns.md`, `docs/views/connections.md`, `docs/views/deauth.md`.
 
-**Last updated**: 2026-11-20 (#232: `EVIL_TWIN`'s weak/strong branch demotes a dual-band sibling, a malformed-IE weak half and a weak label read off fewer than `twin.crit_min_beacons` beacons; beacon-table `enc` is upgrade-only). 2026-11-18 (`SENSOR_SOURCE_DOWN` skips a `not_installed` row, sloth-rf's decoder input trimmed at startup with no SDR on USB). 2026-11-17 (#227: `EVIL_TWIN` deducts 35 for two locally administered guest VAPs of one vendor's mesh, `+mesh VAP`, and counts a late arrival only against an original heard at least once a minute). 2026-11-15 (#216, the cutover: two rule tables, not a table and a subsequence of it; `sloth-wifi` raises <!-- count:rules-wifi -->95<!-- /count --> of the kinds and `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->; the `GNSS_*` rules and `ADSB_EMERGENCY` are `sloth-rf`'s alone). 2026-11-12 (#193: field data on the twin-chain's unnamed locally administered copy, counted in `sensor_health` `twin193_*`; no alert changed). 2026-11-12 (#187, #151 owner decisions: `KARMA_PROBE_FORGE` CRIT only on a captured station; `KARMA_AP` IE variety -15 confidence and CRIT on a `corroborated` hardware verdict). 2026-11-12 (#194: `EVIL_TWIN`'s late-arrival memory compares the radio and ignores APs born in a beacon flood). 2026-11-12 (#183: the self roster also takes permanent addresses, Wi-Fi phy address pools and netdev-less wireless devices; see "The sensor's own addresses"). 2026-11-12 (#187, #172: the evidence behind `KARMA_AP`, `KARMA_PROBE_FORGE`, `PMKID_HARVEST` and `HANDSHAKE_HARVEST` on the stream as `karma_suspect`, `harvest_station`, `harvest_chain`, JSONL 1.3.0, and as slothweb's WiFi card; slothweb shows the detail of `PMKID_HARVEST`, `HANDSHAKE_HARVEST`, `SENSOR_UNDERVOLT` and `SENSOR_SOURCE_DOWN`). **Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
+**Last updated**: 2026-11-24 (#248: `SENSOR_SUPPRESSED`'s fourth signal, `suppressed:cue`, `--cue` refusals at a limit, [[passive-cueing]]). 2026-11-23 (#242 item 4 review: `SENSOR_SUPPRESSED`'s silent-channel default stated as unmeasured; it is `sloth-wifi`'s only; slothweb withholds its detail until sloth-mesh audits it). 2026-11-23 (#242 item 4: `SENSOR_SUPPRESSED`, the sensor losing evidence while its sources read up: table evictions, capture drops or a silent channel, `sloth-wifi` only, WARN, `--tune suppress.*`; see "The sensor's own state" below and [[coverage-assessment]] § 7). 2026-11-20 (#232: `EVIL_TWIN`'s weak/strong branch demotes a dual-band sibling, a malformed-IE weak half and a weak label read off fewer than `twin.crit_min_beacons` beacons; beacon-table `enc` is upgrade-only). 2026-11-18 (`SENSOR_SOURCE_DOWN` skips a `not_installed` row, sloth-rf's decoder input trimmed at startup with no SDR on USB). 2026-11-17 (#227: `EVIL_TWIN` deducts 35 for two locally administered guest VAPs of one vendor's mesh, `+mesh VAP`, and counts a late arrival only against an original heard at least once a minute). 2026-11-15 (#216, the cutover: two rule tables, not a table and a subsequence of it; `sloth-wifi` raises <!-- count:rules-wifi -->96<!-- /count --> of the kinds and `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->; the `GNSS_*` rules and `ADSB_EMERGENCY` are `sloth-rf`'s alone). 2026-11-12 (#193: field data on the twin-chain's unnamed locally administered copy, counted in `sensor_health` `twin193_*`; no alert changed). 2026-11-12 (#187, #151 owner decisions: `KARMA_PROBE_FORGE` CRIT only on a captured station; `KARMA_AP` IE variety -15 confidence and CRIT on a `corroborated` hardware verdict). 2026-11-12 (#194: `EVIL_TWIN`'s late-arrival memory compares the radio and ignores APs born in a beacon flood). 2026-11-12 (#183: the self roster also takes permanent addresses, Wi-Fi phy address pools and netdev-less wireless devices; see "The sensor's own addresses"). 2026-11-12 (#187, #172: the evidence behind `KARMA_AP`, `KARMA_PROBE_FORGE`, `PMKID_HARVEST` and `HANDSHAKE_HARVEST` on the stream as `karma_suspect`, `harvest_station`, `harvest_chain`, JSONL 1.3.0, and as slothweb's WiFi card; slothweb shows the detail of `PMKID_HARVEST`, `HANDSHAKE_HARVEST`, `SENSOR_UNDERVOLT` and `SENSOR_SOURCE_DOWN`). **Last updated**: 2026-10-20 (#101 slice A: `COUNTRY_ABSENT`, `DFS_MASKING`; #82: the two Pixie-Dust rules).
 **Last updated**: 2026-10-20 (#106 slice B: `CAM_RTSP_UNAUTH`, anonymous RTSP DESCRIBE).
 
 ---
@@ -25,7 +25,7 @@
   | `rules_enterprise.c` | rogue RADIUS, PEAP without a server certificate, the three WPS verdicts |
   | `rules_gnss.c` | the `--gps` receiver's own inputs: GNSS jamming, spoofing suspect, time and position jumps. `sloth-rf`'s since the cutover |
   | `rules_adsb.c` | `ADSB_EMERGENCY`, read off the ADS-B table. `sloth-rf`'s |
-  | `rules_sensor.c` | the sensor's own state: `SENSOR_UNDERVOLT` (`sloth-wifi` only) and `SENSOR_SOURCE_DOWN` (each daemon, for the sources it reports) |
+  | `rules_sensor.c` | the sensor's own state: `SENSOR_UNDERVOLT` and `SENSOR_SUPPRESSED` (`sloth-wifi` only) and `SENSOR_SOURCE_DOWN` (each daemon, for the sources it reports) |
   | `rules_mle.c` | the 802.11be Multi-Link Element rules: five keyed by MLD MAC, two by BSSID (#104) |
 
   `src/alerts.h` is the public API and did not change.
@@ -35,9 +35,9 @@
   the selected table, in order. There are two tables since the cutover
   (#216), one per daemon. `sloth-wifi` selects `g_alert_table_wifi`
   (`src/alerts/rules_table.c`, through `capture_side_install()`): every
-  rule of the capture, the monitor radio and BLE, `SENSOR_UNDERVOLT`
-  and `SENSOR_SOURCE_DOWN`, 88 rows that raise
-  <!-- count:rules-wifi -->95<!-- /count --> of the kinds. `sloth-rf` selects `g_alert_table_rf`
+  rule of the capture, the monitor radio and BLE, `SENSOR_UNDERVOLT`,
+  `SENSOR_SOURCE_DOWN` and `SENSOR_SUPPRESSED`, 89 rows that raise
+  <!-- count:rules-wifi -->96<!-- /count --> of the kinds. `sloth-rf` selects `g_alert_table_rf`
   (`src/alerts/rules_table_rf.c`, through `rf_side_install()`): the
   four GNSS rules, `ADSB_EMERGENCY` and `SENSOR_SOURCE_DOWN`,
   <!-- count:rules-rf -->6<!-- /count --> kinds, and not `SENSOR_UNDERVOLT` (owner ruling 2026-11-15).
@@ -727,6 +727,7 @@ the exemption in `agents/AGENTS.md`, *Detectors cite their sources*):
 | `BT_OWN_TRANSMIT` | WARN | the Bluetooth host controller sloth listens through (`--bt-monitor`, or a DLT 254 replay) was told by the host stack to transmit and is still on, or was told within 120 s: an LE scan configured or enabled **active** (it sends SCAN_REQ), Inquiry or Periodic Inquiry, legacy / extended / periodic advertising enabled, LE or BR/EDR Create Connection, Remote Name Request, or Write Scan Enable with inquiry or page scan on (#144 slice 2) |
 | `SENSOR_UNDERVOLT` | WARN | the host's under-voltage alarm (an hwmon `inN_lcrit_alarm`; the Raspberry Pi firmware's flag) reads 1 |
 | `SENSOR_SOURCE_DOWN` | WARN, CRIT for `monitor` and `capture` | a configured source reads `down` for 10 s, or not `ok` for 300 s |
+| `SENSOR_SUPPRESSED` | WARN | over one minute: a synthesis table evicted `suppress.evict_per_min` (600) rows or more, a capture handle dropped `suppress.drop_pct` (1 %) of what it received and at least `suppress.drop_min` (100) frames, a channel once heard has been silent `suppress.silent_intervals` (3) coverage intervals while its band is heard (#242 item 4, `sloth-wifi` only), or `--cue` refused `suppress.cue_refused_per_min` (5) cues or more at a limit (#248, [[passive-cueing]]) |
 
 `BT_OWN_TRANSMIT` is **bucketed, not latched**, on two clocks. The
 persistent kinds — advertising (legacy, extended, periodic), inquiry or
@@ -796,11 +797,43 @@ it reports: `sloth-wifi` for `capture`, `monitor`, `btmon`, `btcap` and
 `gnss`, `sloth-rf` for `gnss`, `adsb`, `aprs`, `rtl433` and `victron`.
 A decoder that is down is therefore `sloth-rf`'s incident alone, and a
 receiver that is down is one in each stream, with one key
-(`srcdown:gnss`), which slothweb shows once.
+(`srcdown:gnss`), which slothweb shows once. `SENSOR_SUPPRESSED` is
+`sloth-wifi`'s only: what it reads (the capture handles, the synthesis
+tables, the coverage record) is that daemon's.
 
-Both details are on slothweb's audited list since 2026-11-12
-(`web/src/web_alertfmt.c`), so its Alerts view shows them rather than
-withholding them: every field is the host's own text (an hwmon id and
+**`SENSOR_SUPPRESSED`** (#242 item 4, `rule_sensor_suppressed()` in
+`src/alerts/rules_sensor.c`, `sloth-wifi` only): a source still reads
+up and the sensor is losing what it delivers. Four signals, each judged
+over one minute (the coverage record's interval) and each its own
+incident, WARN, held and closed `recovered` like the two above:
+`suppressed:evict`, a synthesis table's eviction tally (not the flow
+rings or `evidence_frame`, which roll over on a working sensor by
+design) rose by `suppress.evict_per_min` or more; `suppressed:drop`, the
+monitor or `--iface` handle dropped `suppress.drop_pct` percent of its
+`ps_recv` and at least `suppress.drop_min` frames; `suppressed:silent`,
+a visited channel that had been heard went `suppress.silent_intervals`
+coverage intervals without a frame while another channel of its band was
+heard in each; and since #248 `suppressed:cue`, `--cue` refused
+`suppress.cue_refused_per_min` cues or more at a limit (the cap on cues
+at once, on cues started, or the cued half of a radio's time,
+[[passive-cueing]]), the shape of false triggers aimed at the hop plan.
+No source gives the thresholds. The eviction and drop
+thresholds sit well above what the reference sensor measured
+(2026-11-23: its busiest table 42 evictions a minute, no drops); the
+silent-channel run of 3 has no measured baseline yet, since nothing
+recorded says how often a channel heard once goes quiet for minutes on a
+working site. The figures are in `src/alerts.h` and
+[[coverage-assessment]] § 7. While it is open, the
+rules whose evidence it costs read `partly`, `suppressed` in
+`rule_status`. Never on `--replay`. Own operational state, the first
+exemption form: a flood, a jammer, a busy segment and a slow host all
+look the same here, and the rule does not guess which.
+
+The details of `SENSOR_UNDERVOLT` and `SENSOR_SOURCE_DOWN` are on
+slothweb's audited list since 2026-11-12 (sloth-mesh's
+`src/web_alertfmt.c`), so its Alerts view shows them rather than
+withholding them; `SENSOR_SUPPRESSED`'s is not on it yet, so slothweb
+withholds that detail until sloth-mesh adds its row. For the two listed: every field is the host's own text (an hwmon id and
 its driver's label; a source's name, kind, endpoint and reader's word,
 the strings its `source_status` row already carries to slothweb).
 

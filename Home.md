@@ -57,14 +57,19 @@ the Wi-Fi it watches:
 
 ## Engines
 
-- [[alerts]] — alert engine internals and the <!-- count:rules -->100<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->95<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
+- [[alerts]] — alert engine internals and the <!-- count:rules -->101<!-- /count --> rules, and which daemon raises which (`sloth-wifi` <!-- count:rules-wifi -->96<!-- /count --> of the kinds, `sloth-rf` <!-- count:rules-rf -->6<!-- /count -->).
 - [[alert-remediation]] — how to investigate and fix every alert type, each step grounded in the research corpus; shown on slothweb's alert detail page.
 - [Alert assessments](alert-assessments) — one cited research assessment per alert type (the types not yet assessed are listed on that page): what the rule checks (file:line), how its count accumulates, the evidence that proves or refutes a firing, benign causes, severity and false-positive judgements, a noise verdict against reference-host firing data, and a bibliography; the material for the alert detail page.
 - [[beacon-detection]] — periodicity detector for C2 / implants.
 - [[threat-intel]] — embedded IOC matcher (synthetic demo data, not a feed).
 - [[retention]] — what `--db` actually deletes, and what nothing deletes.
 - [[collection-cycle]] — how sloth processes data over time, cycle by cycle, and which steps are proposed.
-- [[coverage-assessment]] — which alert rules can fire in the present configuration: the per-rule input declaration and the observable / partly / blind status (#242; in the stream as `rule_status` and `coverage` since JSONL 2.8.0).
+- [[preflight]] — `sloth --preflight`: check a command line's interfaces, clock, storage, intel pack, sources, host, passive contract and expected rule statuses before a session, starting nothing; exit 0 ready, 1 warnings, 2 not ready (#247).
+- [[handoff]] — `sloth --handoff DIR`: the site handoff packet (config, preflight, designations, snapshot, findings, interference, README), and `sloth --interference-report`: one section per `RF_DEGRADED`, `RTS_FLOOD` or `GNSS_JAMMING` episode; both read sloth.db read-only and withhold credential user names (#250).
+- [[record-integrity]] — what sloth hashes (step 0 of #251), `--jsonl-chain N`: a hash chain over the `-o` JSONL file with `pcap_sha256` on alert records, `sloth --verify PATH` naming the first break in a chained file or an evidence directory, and the head in `--report` (#251).
+- [[sensor-compromise]] — a lost or stolen sensor: what it holds and what a finder reads, the steps (tailnet, allow-lists, the distrust time, passphrases), holding less, and the `--preflight` warning for captures kept on a disk with no dm-crypt (#251).
+- [[exposure-report]] — what the operator's designated site reveals to an outside observer, grouped by what it learns, each group with its rules' coverage status; a `--report` / `--report-json` section and the `exposure_summary` record (JSONL 2.11.0, #243).
+- [[coverage-assessment]] — which alert rules can fire in the present configuration: the per-rule input declaration and the observable / partly / blind status (#242; in the stream as `rule_status` and `coverage` since JSONL 2.8.0, and what the radios did each minute as `coverage_interval` and the `coverage_intervals` table since JSONL 2.9.0 / schema v18; each finding's quality fields, complete, latency, corroboration and source state, since JSONL 2.10.0 / schema v19, § 9).
 - [[inventory]] — the approved-inventory trust anchor (#89): the only
   evil-twin trust input that does not arrive over the air, its JSON
   format, how it merges with `--my-ssid`/`--my-bssid`, and why `site`
@@ -81,6 +86,7 @@ the Wi-Fi it watches:
 - [[wifi-sigint-guide]] — plain-language guide to passive RF inference and its limits, with every radio emission of a current iPhone and Android phone (sourced, 117 references).
 - [[non-ip-sensors]] — passive RF / non-IP sensor-family roadmap (#26).
 - [[ble]] — the Bluetooth host source: `--bt-monitor` over the HCI monitor channel, the passive-scan procedure, what is refused and never written (#144).
+- [[passive-cueing]] — `--cue` (#248): a finding of six fixed 802.11 kinds holds the `--hop` scheduler 4x longer on the channel it was heard on for 120 s; at most 4 cues at once, 8 per 10 minutes and half of a radio's time; refusals feed `SENSOR_SUPPRESSED`; receive-only, refused under `--strict`; the `cue` record since JSONL 2.13.0.
 - [[multi-radio-sensing]] — `--monitor-iface` repeated: up to four sensor radios feeding one set of detectors; a frame two radios hear is delivered once (identity, the 5 ms window and what it costs for control frames); the hop list dealt out so the radios sit on different channels; a radio lost mid-run; the `mon_rK_*` members of `sensor_health`.
 - [[direction-finding]] — `--df-iface`: extra monitor radios that feed only a per-transmitter, per-radio signal-level table; which radio hears a transmitter loudest, by how much, and a point along a baseline; what a row of independent radios cannot say (side, range, bearing); the `wifi_df` and `df_radio` records.
 - [[rf-distance]] — the RSSI distance data point: an estimate from signal strength (ITU-R P.1238 log-distance), bands and trend, announced vs assumed transmit power, calibration, and why it is not a location.

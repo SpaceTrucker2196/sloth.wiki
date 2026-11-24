@@ -66,6 +66,83 @@ announced as written.
   interfaces or a rostered device; it carries no points, so such a
   device appears here only when it has evidence against it. The
   table is in `docs/views/devices.md`, "Risk bucket".
+- **Collection coverage** (#242 item 3), after the alert summary:
+  which of the daemon's rules could fire, so an empty alert table is
+  read against what was looked at. The three counts (`observable`,
+  `partly`, `blind`); every blind or partly kind grouped by status and
+  reason, each with its input; the radios, channels, hopping and bands;
+  the newest closed coverage interval (radio time by band, frames by
+  class, drops); open `SENSOR_SUPPRESSED` incidents; and the two limits
+  of the assessment ("observable" means on the channels the radios
+  visit; the status is about the sensor, not the site). Before the
+  first status sample, and on a `--replay` run, it reads `Not assessed:`
+  with the reason and no count. [[coverage-assessment]] § 8.
+- **Finding quality** (#246), after Collection coverage, only when
+  there are alerts: one line per finding, its severity, its title (with
+  `(partial: WORD)` when partial; the alert's `title` field itself
+  never changes), its incident id, and the four quality fields on one
+  line, `complete partial (hop), latency 1700 ms, corroboration 1
+  radio, source ok`, parts not known left out; `not assessed` when none
+  is known (a `--replay`, which carries no corroboration either). [[coverage-assessment]] § 9.
+- **What this site reveals** (#243), after Finding quality: the
+  designated site's exposure findings grouped by what an outside
+  observer learns (network names, device makes and presence, clear-text
+  credentials, self-announcing devices, weak encryption lanes, devices
+  in setup mode). Each group states whether it found anything and the
+  coverage status of its rules (`Nothing found, rules observable.`,
+  `Not observable: no_own_net.`, ...); each kind found is one line with
+  its finding and evidence counts, first and last seen, and the first
+  fix step of [[alert-remediation]]. Kinds only, no addresses. With
+  nothing designated it names `--my-ssid`, `--my-bssid`, `--known-mac`
+  and `--known-macs` instead of listing the neighbourhood.
+  [[exposure-report]].
+- **Record integrity** (#251), the last section before the footer, only
+  with `--jsonl-chain N` and `-o`: the `-o` file's chain head, `seq` and
+  the SHA-256 of that chain record's line. Asking for it seals the
+  pending block, so it names a line the file holds; `sloth --verify` on
+  the file lists each run's segment head to compare it with.
+  [[record-integrity]] § 4.
+
+### The JSON report's `jsonl_chain` member
+
+Only with `--jsonl-chain N` and `-o` (absent otherwise, and every other
+key keeps its place): `{"seq":S,"sha256":"<64 hex>"}`, after
+`risky_devices` and before `exposure`. The same head as the Markdown
+section. [[record-integrity]] § 4.
+
+### The JSON report's `exposure` member
+
+After `risky_devices` (and after `jsonl_chain` when the chain is on), before `findings` (#243):
+`{"designated":false,"needs":[...]}` with nothing designated, else
+`{"designated":true,"ssids","bssids","rostered","groups":[{"group",
+"title","state","findings","evidence","outside","assessed","rules"
+[,"observable","partly","blind","why"],"lines":[{"kind","findings",
+"evidence","first_seen","last_seen","remedy"}]}]}`, the six groups in
+order. [[exposure-report]] § 4.
+
+### The JSON report's `findings` member
+
+Before `coverage` (#246): `[{"incident_id","title","sev"[,"complete"]
+[,"complete_why"][,"latency_ms"][,"corroboration"][,"src_state"]}]`,
+one object per alert, the quality keys as the stream writes them and
+absent on the same rules ([[jsonl-schema]], `alert`). `[]` with no
+alerts.
+
+### The JSON report's `coverage` member
+
+The last member of the object, after `risky_devices`, `jsonl_chain` (chain on only), `exposure` and `findings`;
+every earlier key keeps its place.
+
+| Key | Content |
+|-----|---------|
+| `assessed` | `false` when there is no status; then only `why` and `limits` follow |
+| `why` | when not assessed: the reason, one sentence |
+| `rules`, `observable`, `partly`, `blind` | the counts of this daemon's kinds |
+| `gaps` | `[{"status","why","kinds":[{"kind","input"}]}]`, blind groups first, each in the precedence of [[coverage-assessment]] § 3 |
+| `radios`, `channels`, `hopping`, `bands` | as on the `coverage` stream record ([[jsonl-schema]]) |
+| `interval` | the newest closed `coverage_interval`: `seq`, `end`, `dur_ms`, `radio_ms`, `band_ms` (by band), `frames` (by class), and `cap_drop`/`cap_ifdrop`, `mon_drop`/`mon_ifdrop` only for a handle that was measured; `null` before the first |
+| `suppressed` | open `SENSOR_SUPPRESSED` incidents, `[{"key","detail"}]` |
+| `limits` | the two sentences of [[coverage-assessment]] § 5 |
 
 ## Cadence
 
@@ -112,5 +189,8 @@ sign-off document."
 
 - [[alerts]] — where the ATT&CK tag on each alert comes from.
 - [[jsonl-schema]] — the streaming event log the report summarises.
+- [[coverage-assessment]] — the Collection coverage section.
+- [[exposure-report]] — the What this site reveals section.
+- [[record-integrity]] — the Record integrity section and `jsonl_chain`.
 - [`cleartext_cred` in the JSONL schema](jsonl-schema#cleartext_cred) —
   the "no password field, ever" rule.
