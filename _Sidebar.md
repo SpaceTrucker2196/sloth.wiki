@@ -30,6 +30,7 @@
 - [[threat-intel]]
 - [[retention]]
 - [[collection-cycle]]
+- [[coverage-assessment]]
 - [[inventory]]
 - [[ja3-fingerprinting]]
 - [[camera-detection]]
