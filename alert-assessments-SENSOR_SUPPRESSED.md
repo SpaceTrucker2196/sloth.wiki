@@ -38,7 +38,7 @@ A segment busier than the tables are sized for (a conference hall, a stadium), m
 2. pcap_stats(3PCAP), libpcap - ps_recv, ps_drop, ps_ifdrop (accessed 2026-11-23)
 3. src/cov_interval.h, docs/wiki/jsonl-schema.md `coverage_interval` - the per-channel time and frames (accessed 2026-11-23)
 4. docs/wiki/coverage-assessment.md - the statuses and the `suppressed` reason (accessed 2026-11-23)
-5. Beta-Site live stream, tcp:127.0.0.1:8765, 2026-11-23, 115 s of `sensor_health` - the baseline in src/alerts.h (accessed 2026-11-23)
+5. Sensor B live stream, tcp:127.0.0.1:8765, 2026-11-23, 115 s of `sensor_health` - the baseline in src/alerts.h (accessed 2026-11-23)
 
 ## Verification notes
 
