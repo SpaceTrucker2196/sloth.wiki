@@ -65,7 +65,7 @@ below):
 - [[threat-model]] — assets A1–A5, adversaries ADV-1..4, trust
   boundaries TB-1..7, and the finding → boundary map every security
   issue cites by ID.
-- [[views-catalog]] — keybinding-to-view map for all <!-- count:views -->37<!-- /count --> views (`sloth-wifi`'s; `sloth-rf` is headless).
+- [[views-catalog]] — keybinding-to-view map for all <!-- count:views -->38<!-- /count --> views (`sloth-wifi`'s; `sloth-rf` is headless).
 - [[dashboard]] — the seven-band composite view.
 
 ## Engines
@@ -82,6 +82,7 @@ below):
 - [[record-integrity]] — what sloth hashes (step 0 of #251), `--jsonl-chain N`: a hash chain over the `-o` JSONL file with `pcap_sha256` on alert records, `sloth --verify PATH` naming the first break in a chained file or an evidence directory, and the head in `--report` (#251).
 - [[sensor-compromise]] — a lost or stolen sensor: what it holds and what a finder reads, the steps (tailnet, allow-lists, the distrust time, passphrases), holding less, and the `--preflight` warning for captures kept on a disk with no dm-crypt (#251).
 - [[exposure-report]] — what the operator's designated site reveals to an outside observer, grouped by what it learns, each group with its rules' coverage status; a `--report` / `--report-json` section and the `exposure_summary` record (JSONL 2.11.0, #243).
+- [[site-questions]] — the operator's site questions: seven defaults, each alert kind tied to the questions it answers or a reason it answers none (#244).
 - [[coverage-assessment]] — which alert rules can fire in the present configuration: the per-rule input declaration and the observable / partly / blind status (#242; in the stream as `rule_status` and `coverage` since JSONL 2.8.0, and what the radios did each minute as `coverage_interval` and the `coverage_intervals` table since JSONL 2.9.0 / schema v18; each finding's quality fields, complete, latency, corroboration and source state, since JSONL 2.10.0 / schema v19, § 9).
 - [[inventory]] — the approved-inventory trust anchor (#89): the only
   evil-twin trust input that does not arrive over the air, its JSON
@@ -99,6 +100,7 @@ below):
 - [[wifi-sigint-guide]] — plain-language guide to passive RF inference and its limits, with every radio emission of a current iPhone and Android phone (sourced, 117 references).
 - [[non-ip-sensors]] — passive RF / non-IP sensor-family roadmap (#26).
 - [[ble]] — the Bluetooth host source: `--bt-monitor` over the HCI monitor channel, the passive-scan procedure, what is refused and never written (#144).
+- [[sweep-session]] — `--sweep LABEL --sweep-minutes N` (#249): a time-limited sweep of a room, every 2.4 and 5 GHz channel once for an equal time, and a report of every emitter heard (APs, clients, BLE) as new, known or missing against the label's accepted baseline, with the channels and bands not swept and the limits; the baseline is a snapshot v2 file; the `sweep_report` record since JSONL 2.16.0.
 - [[passive-cueing]] — `--cue` (#248): a finding of six fixed 802.11 kinds holds the `--hop` scheduler 4x longer on the channel it was heard on for 120 s; at most 4 cues at once, 8 per 10 minutes and half of a radio's time; refusals feed `SENSOR_SUPPRESSED`; receive-only, refused under `--strict`; the `cue` record since JSONL 2.13.0.
 - [[multi-radio-sensing]] — `--monitor-iface` repeated: up to four sensor radios feeding one set of detectors; a frame two radios hear is delivered once (identity, the 5 ms window and what it costs for control frames); the hop list dealt out so the radios sit on different channels; a radio lost mid-run; the `mon_rK_*` members of `sensor_health`.
 - [[direction-finding]] — `--df-iface`: extra monitor radios that feed only a per-transmitter, per-radio signal-level table; which radio hears a transmitter loudest, by how much, and a point along a baseline; what a row of independent radios cannot say (side, range, bearing); the `wifi_df` and `df_radio` records.

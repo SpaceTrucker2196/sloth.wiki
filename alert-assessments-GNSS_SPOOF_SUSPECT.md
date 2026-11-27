@@ -1,6 +1,6 @@
 ## What the rule checks
 
-`rule_gnss_spoof_suspect()` (src/alerts/rules_gnss.c:861) keeps, per heuristic, the monotonic time it was last seen and the figures it was seen with, and fires while at least two were seen within `gnss.spoof_window_s`. The sky is evaluated only when it is younger than `GNSS_LIVE_MS` (5 s). Only satellites **in the solution** with a C/N0 count: a spoofer must be in the fix to move it.
+`rule_gnss_spoof_suspect()` (src/alerts/rules_gnss.c:885) keeps, per heuristic, the monotonic time it was last seen and the figures it was seen with, and fires while at least two were seen within `gnss.spoof_window_s`. The sky is evaluated only when it is younger than `GNSS_LIVE_MS` (5 s). Only satellites **in the solution** with a C/N0 count: a spoofer must be in the fix to move it.
 
 - **Heuristic 1, absolute C/N0 too high**: at least `gnss.spoof_high_sats` used satellites at or above `gnss.spoof_cn0_high_db`.
 - **Heuristic 2, uniform and high**: over at least `gnss.spoof_min_sats` used satellites, the standard deviation of C/N0 under `gnss.spoof_cn0_sd_db` with the mean at or above `gnss.spoof_cn0_mean_db`.

@@ -22,6 +22,15 @@ A fire count in the hundreds of millions is per-evaluation counting of a
 standing condition (at least four polls a second), not that many events;
 each file's `count_semantics` says how its rule counts.
 
+Reader feedback (sloth-mesh#17): slothweb's `GET /api/alert-feedback/export`
+gives each monitor-mode alert type's triage verdicts at one site over 30
+and 90 days (useful, not useful, false, duplicate; shares only from 20
+verdicts) and sloth's lifecycle counts; a type the host's own
+interfaces raise is withheld (ADR 0009). Figures are placed in an
+assessment by hand from that export, naming the site and the window; no
+job writes them.
+A figure is about the rule at that site, never the rule in general.
+
 | Type | Technique | Severity assessment | False-positive risk | Noise verdict |
 |---|---|---|---|---|
 | [ADSB_EMERGENCY](alert-assessments-ADSB_EMERGENCY) | - | agree | medium | not measured |
@@ -106,7 +115,7 @@ each file's `count_semantics` says how its rule counts.
 | [SAE_PSK_SPLIT](alert-assessments-SAE_PSK_SPLIT) | T1557.004 | agree | medium | not seen on the reference host |
 | [SA_QUERY_FLOOD](alert-assessments-SA_QUERY_FLOOD) | T1499 | agree | low-to-medium | a confined burst on the reference host |
 | [SENSOR_SOURCE_DOWN](alert-assessments-SENSOR_SOURCE_DOWN) | - | agree | low | not measured |
-| [SENSOR_SUPPRESSED](alert-assessments-SENSOR_SUPPRESSED) | - | agree | medium | not measured |
+| [SENSOR_SUPPRESSED](alert-assessments-SENSOR_SUPPRESSED) | - | agree | medium, unmeasured for silent | not measured |
 | [SENSOR_UNDERVOLT](alert-assessments-SENSOR_UNDERVOLT) | - | agree | low | not measured |
 | [SMB1_USE](alert-assessments-SMB1_USE) | T1210 | agree | low | noisy in count, quiet in findings on the reference host |
 | [SNMP_COMMUNITY_BRUTE](alert-assessments-SNMP_COMMUNITY_BRUTE) | T1110.001 | agree | low | not seen on the reference host |

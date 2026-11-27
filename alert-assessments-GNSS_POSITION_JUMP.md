@@ -1,6 +1,6 @@
 ## What the rule checks
 
-`rule_gnss_position_jump()` (src/alerts/rules_gnss.c:788) walks the positioned-fix ring in `s->gnss_hist` (mode >= 2 with a position; the ring holds no other) and judges each consecutive pair once. The bound (`pos_bound_m()`, line 302) is
+`rule_gnss_position_jump()` (src/alerts/rules_gnss.c:812) walks the positioned-fix ring in `s->gnss_hist` (mode >= 2 with a position; the ring holds no other) and judges each consecutive pair once. The bound (`pos_bound_m()`, line 302) is
 
 `(v + eps) × Δt + gnss.pos_jump_k × (eph₁ + eph₂)`
 

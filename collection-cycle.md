@@ -13,12 +13,12 @@
 
 | FM 2-0 function | Meaning in the manual | In sloth |
 |---|---|---|
-| Plan | identify requirements and the means to satisfy them (4-4) | site questions (#244), designated networks, roster, hop plan |
+| Plan | identify requirements and the means to satisfy them (4-4) | site questions (today, #244: [[site-questions]], the seven defaults or `--questions`), designated networks, roster, hop plan |
 | Prepare | verify that procedures and equipment are in place, rehearse (4-8 to 4-11) | `--preflight` (#247), installation record (sloth-mesh #19) |
 | Collect | collect and report in response to tasking; report without delay (4-18, 4-25) | capture, decode once, preliminary findings (#245), passive cueing (#248) |
 | Process | convert data into a form for analysis; correlate (4-28) | parsers, state tables, JSONL, `sloth.db` |
 | Produce | evaluate and combine into products that are timely, relevant, accurate, predictive, usable (4-31, 4-32) | alert engine, quality fields (#246), reports (#243, #249, #250) |
-| Analyze | find what pertains to the questions (4-35 to 4-38) | baseline and drift (#23), question status (#244), the alert rules |
+| Analyze | find what pertains to the questions (4-35 to 4-38) | baseline and drift (#23), question status (today, #244: `question_status`), the alert rules |
 | Disseminate | right information, right person, right time; more than one means (4-39 to 4-47, 8-32) | data socket, dashboard, four delivery lanes (sloth-mesh #18) |
 | Assess | continuous; are the questions answered, is collection effective, is there deception and denial (4-48 to 4-51, 8-34, 8-35) | coverage assessment and `SENSOR_SUPPRESSED` (#242), reader feedback (sloth-mesh #17) |
 
@@ -43,8 +43,8 @@ Rule: the per-frame path never waits on disk or network.
 |---|---|
 | Run the alert rules over the state | today |
 | Incident engine: open, update, close | today |
-| Emit a **preliminary** finding at first qualifying evidence for the listed types | #245 |
-| Confirm or withdraw a preliminary finding | #245 |
+| Emit a **preliminary** finding at first qualifying evidence for the listed types | today for `PMKID_HARVEST`, `HANDSHAKE_HARVEST` and `GNSS_JAMMING` (#245, [[alerts]] § Finding lifecycle); `EVIL_TWIN`, `KARMA_AP` and `ROGUE_RADIUS` #245 |
+| Confirm or withdraw a preliminary finding | today (#245: confirmed by the kind's normal threshold under the same key; withdrawn at the kind's window or when its evidence ages out) |
 | Attach quality fields: completeness, latency, corroboration, source state | #246 |
 | Issue a cue when a finding needs more collection, inside the cue limits | #248 |
 | Write change-only JSONL records | today |
@@ -58,11 +58,11 @@ Rule: a report is not held to make it better. FM 2-0 4-25: "must not delay repor
 |---|---|
 | Coverage record: time on each channel and band, frames by type, sources up or down | #242 |
 | Rule status: `observable`, `partly`, `blind`, with a reason | #242 |
-| Question status: `finding`, `no finding`, `not observable` | #244 |
+| Question status: `finding`, `no_finding`, `no_finding_partly`, `not_observable`, `not_assessed` | today (#244: `question_status` on change, every tick's evaluation; [[site-questions]] § 4) |
 | `SENSOR_SUPPRESSED` check | #242 |
 | `sensor_health` record (change-only) | today |
 | Dashboard minute pass; refresh of the serving table | today (minute pass); serving table in sloth-mesh #13 |
-| Expire findings past their value period | #245 |
+| Mark findings past their value period `lapsed` (open, notifications stop) | today (#245; checked every tick, 300 s by default, `--value-period`) |
 
 Rule: a quiet site and a blind sensor must never look the same. Each "no finding" is shown beside the status of the rules behind it.
 
@@ -109,7 +109,7 @@ Rule: a quiet site and a blind sensor must never look the same. Each "no finding
 
 | Step | Status |
 |---|---|
-| Each new alert type has a cited source, a question, declared inputs and a value period | research corpus test today; question, inputs and value period #242, #244, #245 |
+| Each new alert type has a cited source, a question, declared inputs and a value period | research corpus test today; a question or a stated reason today (#244, `tests/test_questions.c`); inputs and value period #242, #245 |
 | Replay goldens unchanged, or the diff explained | today (`make replay-golden`) |
 | Reader feedback and withdrawal rates reviewed for each changed rule | sloth-mesh #17, #245 |
 | Intel pack pinned and named in `sensor_health` | today (#184 Stage 2, #231: `jsonl_intel_pack()` on every `sensor_health` record) |
@@ -124,7 +124,7 @@ flowchart LR
   R -->|first evidence| P[Preliminary finding]
   P -->|threshold met| C[Confirmed finding]
   P -->|window ends| W[Withdrawn]
-  C -->|value period ends| X[Expired: history]
+  C -->|value period ends| X[Lapsed: still open, silent]
   R --> Q[Question status each minute]
   S --> V[Coverage record each minute]
   V --> Q
