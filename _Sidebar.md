@@ -62,6 +62,7 @@
 - [[location]]
 - [[ubertooth]]
 - [[mac-randomisation]]
+- [[probe-features]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
