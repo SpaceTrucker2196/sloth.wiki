@@ -63,6 +63,8 @@
 - [[ubertooth]]
 - [[mac-randomisation]]
 - [[probe-features]]
+- [[ssid-patterns]]
+- [[remote-id]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
