@@ -65,6 +65,7 @@
 - [[probe-features]]
 - [[ssid-patterns]]
 - [[remote-id]]
+- [[eap-tls-reassembly]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
