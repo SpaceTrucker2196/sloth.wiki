@@ -66,6 +66,7 @@
 - [[ssid-patterns]]
 - [[remote-id]]
 - [[eap-tls-reassembly]]
+- [[x509-leaf-decode]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
