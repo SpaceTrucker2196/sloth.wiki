@@ -67,6 +67,7 @@
 - [[remote-id]]
 - [[eap-tls-reassembly]]
 - [[x509-leaf-decode]]
+- [[eap-baseline]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
