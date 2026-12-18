@@ -96,7 +96,7 @@ A figure is about the rule at that site, never the rule in general.
 | [MQTT_BROKER_BRUTE](alert-assessments-MQTT_BROKER_BRUTE) | T1110.001 | agree on the CONNACK-fail path, disagree in part on the connect-count path | medium | not seen on the reference host |
 | [MY_NETWORK_RECON](alert-assessments-MY_NETWORK_RECON) | T1595 | agree | high (for the raw LOW), low (for the WARN) | noisy on the reference host |
 | [NO_MONITOR_MODE](alert-assessments-NO_MONITOR_MODE) | - | agree | low, with one real defect | one evaluation on the reference host |
-| [NR_POISON](alert-assessments-NR_POISON) | T1557.001 | WARN is the ceiling for this slice (owner ruling 2026-11-28) | medium | not measured |
+| [NR_POISON](alert-assessments-NR_POISON) | T1557.001 | WARN is the ceiling for this slice (owner ruling 2026-11-28) | medium, mitigated for mDNS since #288 | measured once, on one sensor (#288, 2026-12-15 to 2026-12-18, ~3.8 days): 19 WARN incidents, 16 an honest mDNS multi-name host (14 of them one LAN client, avahi-style) and 2 the sensor's own avahi traffic, 0 an NTLM follow-up, a WPAD answer or a name-ownership mismatch |
 | [NXDOMAIN_BURST](alert-assessments-NXDOMAIN_BURST) | T1071.004 | agree | high | quiet on the reference host |
 | [OPEN_SETUP_AP](alert-assessments-OPEN_SETUP_AP) | - | agree | medium | not seen on the reference host |
 | [PEAP_NO_SERVER_CERT](alert-assessments-PEAP_NO_SERVER_CERT) | T1557 | agree | medium | quiet on the reference host |
