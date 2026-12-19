@@ -68,6 +68,7 @@
 - [[eap-tls-reassembly]]
 - [[x509-leaf-decode]]
 - [[eap-baseline]]
+- [[eap-cert-verdict]]
 - [[evil-twin-reproducer]]
 - [[btm-abuse]]
 - [[action-frames]]
