@@ -80,6 +80,7 @@ A figure is about the rule at that site, never the rule in general.
 | [GNSS_TIME_JUMP](alert-assessments-GNSS_TIME_JUMP) | - | agree | low | noisy once, then silent, cause unconfirmed |
 | [HANDSHAKE_HARVEST](alert-assessments-HANDSHAKE_HARVEST) | T1040 | agree | medium for WARN, low for CRIT | not measured |
 | [ICMP_TUNNEL](alert-assessments-ICMP_TUNNEL) | T1095 | agree | medium | noisy on the reference host |
+| [ISO_PORT_STEAL](alert-assessments-ISO_PORT_STEAL) | T1557 | not yet run against field traffic; design read agrees with the uncorroborated-WARN/ownership-CRIT shape PM_FORGE already uses | unmeasured; the related-BSSID gate should narrow it but has not been checked against a live sensor | not measured — no field deployment yet |
 | [KARMA_AP](alert-assessments-KARMA_AP) | T1557 | agree | medium | noisy on the reference host |
 | [KARMA_PROBE_FORGE](alert-assessments-KARMA_PROBE_FORGE) | T1557 | agree | low | not measured |
 | [KERB_PREAUTH_BURST](alert-assessments-KERB_PREAUTH_BURST) | T1110.003 | agree, with one caveat | medium | not seen on the reference host |
